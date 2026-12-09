@@ -91,6 +91,11 @@
       # hf CLI。ライブラリの derivation だが bin/hf は wrap 済みで、home.packages は
       # bin を拾うだけなので依存が profile の Python に漏れない。
       python3Packages.huggingface-hub
+      # 研究: BGP の MRT データ。bgpdump は研究室の手順書 (RIPE RIS を `bgpdump -m`) 用、
+      # libbgpstream (bgpreader) は今後の主力。後者は nixpkgs に無いので自作。リリースが数年に 1 回なので
+      # nixpkgs への upstream (AI 開示・maintainer 登録・テスト追加が要る) はせず、版は手で上げる。
+      bgpdump
+      (callPackage ../../packages/libbgpstream { })
 
       # DB client (server は都度 Docker / nix shell で起動)
       mariadb.client # mysql CLI (Oracle MySQL 互換)
