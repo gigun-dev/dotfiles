@@ -97,6 +97,14 @@ in
       "claude-devtools" # Claude Code のセッション transcript を可視化する Electron アプリ。実体は GUI なので nix ではなく cask
       "1password"
       "1password-cli" # 公式の macOS 配布経路。Nix の CLI は unfree。
+      # 直販版 (auto_updates true)。手で入れた ~/Applications/DaisyDisk.app を --adopt で
+      # 取り込むため、置き場所は screendrop と同じ理由で ~/Applications に揃える。
+      {
+        name = "daisydisk";
+        args = {
+          appdir = "/Users/${config.system.primaryUser}/Applications";
+        };
+      }
       "discord"
       "drawio" # GUI + headless export CLI (drawio -x ...) を同梱。CLI 目的でも実体は desktop app のため cask
       "figma"
