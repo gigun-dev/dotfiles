@@ -12,5 +12,8 @@
 
 google-colab-cli # colab CLI (Colab ランタイム操作)
 fb-idb @darwin # idb CLI。iOS Simulator 用なので companion (idb-companion, nix) と同じく darwin のみ
-mlx-whisper @darwin-aarch64 # Apple Silicon の MLX でしか動かない
+mlx-audio @darwin-aarch64 # 文字起こし (mlx_audio.stt.generate --model CohereLabs/cohere-transcribe-2.0-nano --language ja)。Apple Silicon の MLX でしか動かない
+# 2026-12-11 実測で mlx-whisper (whisper-large-v3-turbo) から移した。JSUT 300 件の CER は Nano 7.3% /
+# Transcribe 2 (2B) 6.0%、88 分の録音は Nano 46 秒 / 2B 108 秒 / Whisper は 41 分で 154 秒。
+# 2B は 4.3GB で 2.4 倍遅く、差は主にフィラーと短いつなぎの語なので Nano を選んだ。
 plamo-translate @darwin --python 3.14 # 推論は mlx-lm (darwin のみの依存)。3.14 は plamo-translate 1.2.0 の README が案内する `uv tool install -p 3.14` に合わせた
