@@ -150,11 +150,11 @@
     "emil-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1794746570,
-        "narHash": "sha256-zZnblPcn3vvekGH4YIHMOZ2XMA3sBngwhwLBnNFpD/E=",
+        "lastModified": 1796225656,
+        "narHash": "sha256-TTYePZ5QaIpjDNs7B2TdaTwdpoE6H1SDhrMR/JSa+MM=",
         "owner": "emilkowalski",
         "repo": "skills",
-        "rev": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+        "rev": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
         "type": "github"
       },
       "original": {
