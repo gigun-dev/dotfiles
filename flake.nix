@@ -409,6 +409,12 @@
 
           # Keep false-success and credential-leak regressions in the CI gate (scripts/verify.sh).
           checks = {
+            t3-connect-mcp = pkgs.runCommand "t3-connect-mcp-tests" { } ''
+              ${pkgs.python3}/bin/python3 ${./scripts/tests/t3-connect-mcp.py} \
+                ${pkgs.python3}/bin/python3 ${./nix/modules/home/programs/t3code/connect-mcp.py} \
+                ${pkgs.lib.getExe pkgs.nushell} ${./nix/modules/home/programs/codex/merge-config.nu}
+              touch "$out"
+            '';
             dotfiles-autoswitch = pkgs.runCommand "dotfiles-autoswitch-tests" { } ''
               mkdir -p nix/modules/nixos scripts/tests infra/langfuse/scripts
               cp ${./nix/modules/nixos/mini-vm.nix} nix/modules/nixos/mini-vm.nix

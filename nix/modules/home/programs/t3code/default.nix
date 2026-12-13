@@ -195,6 +195,20 @@ lib.mkIf (isDarwin || isLinux) {
   # Linux の t3 は nixpkgs の t3code (systemd service が参照) なので ~/.t3/bin は使わない。
   home.sessionPath = lib.mkIf isDarwin [ "$HOME/.t3/bin" ];
 
+  # Connect の URL は端末ごとに異なる。認可は各クライアント側に任せる。
+  home.activation.configureT3ConnectMcp =
+    lib.hm.dag.entryAfter
+      [
+        "configureClaudeSettings"
+        "configureAgyMcpConfig"
+        "writeCodexConfig"
+        "syncCodexGigunPlugins"
+      ]
+      ''
+        $DRY_RUN_CMD ${lib.getExe pkgs.python3} ${./connect-mcp.py} \
+          ${lib.getExe pkgs.nushell} ${../codex/merge-config.nu}
+      '';
+
   home.activation.configureT3codeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     ${lib.optionalString isLinux "if [ -e /etc/NIXOS ]; then"}
     SETTINGS_DIR="${t3codeStateDir}"
