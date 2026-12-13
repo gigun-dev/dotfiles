@@ -59,6 +59,22 @@ let
   agyExternal = builtins.filter (
     n: !(builtins.elem n gigunPlugins.names) || builtins.elem n agyPlugins
   ) agy.names;
+  agyRegistry =
+    names:
+    pkgs.writeText "agy-plugins.json" (
+      builtins.toJSON {
+        entries = [
+          {
+            path = "${home}/ghq/github.com/gigun-dev/claude-code/plugins";
+            include_only = lib.subtractLists agy.names names;
+          }
+          {
+            path = agy.dir;
+            include_only = agyExternal;
+          }
+        ];
+      }
+    );
 in
 {
   assertions = [
@@ -74,24 +90,24 @@ in
   home.file =
     lib.mapAttrs' (name: p: lib.nameValuePair ".claude/skills/${name}" { source = p.dir; }) plugins
     # Codex は skill のディレクトリごとの symlink を読む (agent-skills.nix の agents target と同じ形)。
-    // lib.mapAttrs' (skill: dir: lib.nameValuePair ".agents/skills/${skill}" { source = dir; }) skills
-    // {
-      # agy は plugins.json を読むだけで書き換えない (plugin の install 状態は config.json 側)。
-      # path は絶対パスで書く。agy 1.5.5 は文書と違って `~/` を展開せず、その entry を
-      # "must be an absolute path" で飛ばす (2026-11-12 実測)。
-      ".gemini/config/plugins.json".text = builtins.toJSON {
-        entries = [
-          {
-            path = "${home}/ghq/github.com/gigun-dev/claude-code/plugins";
-            include_only = lib.subtractLists agy.names agyPlugins;
-          }
-          {
-            path = agy.dir;
-            include_only = agyExternal;
-          }
-        ];
-      };
-    };
+    // lib.mapAttrs' (skill: dir: lib.nameValuePair ".agents/skills/${skill}" { source = dir; }) skills;
+
+  # agy は無効化した MCP も plugin の初期化時に再登録する。
+  # Connect 利用時は plugin を読み込まず、skill だけを直接参照する。
+  home.activation.selectAgyPlugins = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    dest="${home}/.gemini/config/plugins.json"
+    if [ -f "${home}/.config/t3/mcp-url" ]; then
+      registry="${agyRegistry (lib.remove "t3" agyPlugins)}"
+    else
+      registry="${agyRegistry agyPlugins}"
+    fi
+    $DRY_RUN_CMD mkdir -p "${home}/.gemini/config"
+    if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+      echo "agy: 既存の $dest を上書きできません" >&2
+      exit 1
+    fi
+    $DRY_RUN_CMD ln -sfn "$registry" "$dest"
+  '';
 
   # ~/.agents/skills は agent-skills-nix が rsync --delete で丸ごと持つ。上の link を
   # 消されないよう、その skill 名だけ同期から外す (既定の /.system は残す)。

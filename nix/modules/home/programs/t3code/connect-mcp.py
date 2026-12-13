@@ -18,17 +18,18 @@ def configure(home, nu, merge):
     if not re.fullmatch(r"https://[a-z0-9-]+\.t3coderelay\.com/mcp", url):
         raise SystemExit(f"{source}: T3 Connect の MCP URL を1行で指定してください")
 
-    # Claude の plugin は MCP だけを停止できないので、同梱の skill は直接参照する。
+    # Claude Code と agy では plugin を外して skill だけを使う。
     skills = home / "ghq/github.com/gigun-dev/claude-code/plugins/t3/skills"
     links = {}
     for name in ("t3-delegate", "t3-limits"):
-        link = home / ".claude/skills" / name
         if not (skills / name / "SKILL.md").is_file():
             raise SystemExit(f"missing T3 skill: {skills / name}")
-        if not os.path.lexists(link):
-            links[link] = skills / name
-        elif link.resolve() != (skills / name).resolve():
-            raise SystemExit(f"existing skill will not be replaced: {link}")
+        for client in (".claude", ".gemini"):
+            link = home / client / "skills" / name
+            if not os.path.lexists(link):
+                links[link] = skills / name
+            elif link.resolve() != (skills / name).resolve():
+                raise SystemExit(f"existing skill will not be replaced: {link}")
 
     changes = {}
     for filename, section, values in [
@@ -36,13 +37,15 @@ def configure(home, nu, merge):
         (".claude/settings.json", "enabledPlugins", {"t3@gigun": False}),
         (".gemini/config/mcp_config.json", "mcpServers", {
             "t3-code": {"serverUrl": url, "disabled": False},
-            "t3_t3-code": {"disabled": True},
         }),
     ]:
         path = (home / filename).resolve()
         config = json.loads(path.read_text()) if path.exists() else {}
         current = config.setdefault(section, {})
-        if any(current.get(k) != v for k, v in values.items()):
+        legacy = filename.startswith(".gemini/") and current.get("t3_t3-code") == {"disabled": True}
+        if legacy:
+            del current["t3_t3-code"]
+        if legacy or any(current.get(k) != v for k, v in values.items()):
             current.update(values)
             changes[path] = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
 

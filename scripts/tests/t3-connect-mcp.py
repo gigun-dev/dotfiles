@@ -32,6 +32,8 @@ def check(home):
     codex.parent.mkdir()
     codex.write_text('[mcp_servers.other]\ncommand = "other"\n[mcp_servers.t3-code]\ncommand = "old"\n')
     agy = home / ".gemini/config/mcp_config.json"
+    agy.parent.mkdir(parents=True)
+    agy.write_text('{"mcpServers":{"t3_t3-code":{"disabled":true}}}')
     settings = home / ".claude/settings.json"
     for host in ("first", "second"):
         url = f"https://{host}.t3coderelay.com/mcp"
@@ -46,9 +48,10 @@ def check(home):
         assert json.loads(settings.read_text())["enabledPlugins"]["t3@gigun"] is False
         for skill in skills.iterdir():
             assert (home / ".claude/skills" / skill.name).resolve() == skill
+            assert (home / ".gemini/skills" / skill.name).resolve() == skill
         servers = json.loads(agy.read_text())["mcpServers"]
         assert servers["t3-code"] == {"serverUrl": url, "disabled": False}
-        assert servers["t3_t3-code"]["disabled"]
+        assert "t3_t3-code" not in servers
         files = (codex, claude, agy, settings)
         before = [p.stat().st_mtime_ns for p in files]
         run()
