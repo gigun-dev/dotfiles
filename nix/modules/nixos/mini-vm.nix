@@ -120,6 +120,7 @@ let
   ];
   # 見送りの理由を通知 unit へ渡す。/run は tmpfs なので再起動で消えてよい。
   autoswitchSkipReason = "/run/dotfiles-autoswitch-skip-reason";
+  autoswitchLockStaleReason = "/run/dotfiles-autoswitch-lock-stale-reason";
   barkEnvironmentFile = config.dotfiles.runtimeSecretFiles.barkEnv;
 
   langfuseRollbackSafe = pkgs.writeShellScript "langfuse-rollback-safe" (
@@ -1978,6 +1979,24 @@ in
           echo "autoswitch: CI 実行中 ($target: $verdict)。$poll_interval 秒後に再確認 ($round/$poll_rounds)" >&2
           sleep "$poll_interval"
         done
+
+        # lock の停滞検知。bot は毎日 input ごとに PR を出して auto-merge するので、main の
+        # flake.lock は普段ほぼ毎日動く。止まる原因 (bot PR の CI red・App の鍵切れ・workflow
+        # の故障) を個別に見張らず、結果の「lock が動いていない」だけを見る。2026-11-26 〜
+        # 12-15 は bot PR が全部 red のまま 3 週間誰も気づかなかった (見送り通知は main の
+        # HEAD しか見ず、nix を触らない commit が green に見えていた)。
+        # 見送り・適用のどちらでも判定し、止まっている間は毎日鳴らす。
+        stale_days=$(printenv AUTOSWITCH_LOCK_STALE_DAYS || echo 5)
+        lock_epoch=$(as_user ${pkgs.git}/bin/git log -1 --format=%ct "$target" -- flake.lock)
+        if [ -n "$lock_epoch" ]; then
+          lock_age_days=$(( ($(${pkgs.coreutils}/bin/date +%s) - lock_epoch) / 86400 ))
+          if [ "$lock_age_days" -ge "$stale_days" ]; then
+            printf 'main の flake.lock が %s 日更新されていない。bot PR の CI を確認する\n' \
+              "$lock_age_days" > ${autoswitchLockStaleReason}
+            systemctl start --no-block dotfiles-autoswitch-notify-lock-stale.service || true
+          fi
+        fi
+
         if [ "$verdict" != green ]; then
           # 見送りは失敗ではない (OnFailure を鳴らさない)。翌日の timer が同じ判定をやり直す。
           reason="CI が green でない commit は適用しない: $target ($verdict)"
@@ -2069,6 +2088,17 @@ in
       User = "root";
       EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} dotfiles-autoswitch.service 'mini-vm 自動更新 見送り' ${autoswitchSkipReason}";
+    };
+  };
+
+  systemd.services.dotfiles-autoswitch-notify-lock-stale = {
+    description = "main の flake.lock の停滞を Bark へ通知する";
+
+    serviceConfig = {
+      Type = "oneshot";
+      User = "root";
+      EnvironmentFile = "-${barkEnvironmentFile}";
+      ExecStart = "${barkNotifyUnitFailure} dotfiles-autoswitch.service 'dotfiles lock 更新 停滞' ${autoswitchLockStaleReason}";
     };
   };
 

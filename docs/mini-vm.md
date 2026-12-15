@@ -98,6 +98,9 @@ timer の時刻(autoswitch 04:00 など)はすべて JST。mini-vm のシステ�
   60 秒ごとに fetch し直して最大 30 分待ち、それでも終わらなければ**見送り**: unit は成功で終わり、理由を `dotfiles-autoswitch-notify-skip` が Bark へ送り、
   成功 heartbeat も送る。翌日の timer が判定し直す。API が引けない(rate limit・GitHub 障害等)は見送りではなく
   失敗として既存の失敗通知へ流す。作業コピーが upstream より先行していても止める。
+- **lock の停滞検知。** 判定した commit で `flake.lock` が 5 日以上動いていなければ、
+  `dotfiles-autoswitch-notify-lock-stale` が毎日 Bark へ送る。見送り通知は main の HEAD しか見ないので、
+  bot PR が red のまま止まっても気づけなかった(2026-11-26 〜 12-15)。原因は問わず結果だけを見る。
 - **`system.autoUpgrade` は使わない。** home 層が視野の外(`nixos-rebuild` しか叩かない)で、
   unit の pre/post 拡張は可能だが、共有 standalone home と Langfuse の世代比較を同じ
   coordinator で扱う既存構成を保つ。更新器の `restartIfChanged = false` と

@@ -71,6 +71,7 @@ rev-parse)
   if [ "$2" = HEAD ] && [ -n "${AHEAD:-}" ]; then echo local-ahead
   elif [ "$2" = FETCH_HEAD ] && [ -f "$FIXTURE/upstream.$n" ]; then cat "$FIXTURE/upstream.$n"
   else printf '%s\\n' "$REV"; fi;;
+log) printf '%s' "${LOCK_EPOCH:-}";;
 esac
 ''')
         self.command("curl", '''
@@ -129,6 +130,8 @@ exit "$GATE_STATUS"
             "${dotfilesRepo}": "fixture/dotfiles",
             "${requiredChecksJson}": '["nix-ci-gate"]',
             "${autoswitchSkipReason}": shlex.quote(str(self.base / "skip-reason")),
+            "${autoswitchLockStaleReason}": shlex.quote(str(self.base / "lock-stale-reason")),
+            "${pkgs.coreutils}/bin/date": "date",
             "${generationHealthGate}": shlex.quote(str(self.bin / "gate")),
             "${rollbackTarget}": shlex.quote(str(self.bin / "rollback-target")),
             "${langfuseRollbackSafe}": shlex.quote(str(self.bin / "rollback-safe")),
@@ -261,6 +264,32 @@ esac
         self.assertIn("https://api.github.com/repos/fixture/dotfiles/commits/fixed42/check-runs?per_page=100", calls)
         self.assertLess(calls.index("curl "), calls.index("git merge"))
         self.assertIn("git -c credential.helper= fetch --quiet --no-tags https://github.com/fixture/dotfiles.git main", calls)
+
+    def test_stale_lock_notifies_and_still_applies(self):
+        self.env["LOCK_EPOCH"] = str(int(time.time()) - 6 * 86400)
+        self.run_update()
+        calls = self.calls()
+        self.assertIn("git log -1 --format=%ct fixed42 -- flake.lock", calls)
+        self.assertIn("systemctl start --no-block dotfiles-autoswitch-notify-lock-stale.service", calls)
+        self.assertIn("6 日", (self.base / "lock-stale-reason").read_text())
+        self.assertIn("git merge --ff-only --quiet fixed42", calls)
+
+    def test_stale_lock_notifies_when_skipping(self):
+        self.env["LOCK_EPOCH"] = str(int(time.time()) - 30 * 86400)
+        self.set_check_runs(check_runs(("nix-ci-gate", "completed", "failure")))
+        self.run_update()
+        calls = self.calls()
+        self.assertIn("notify-lock-stale.service", calls)
+        self.assertIn("notify-skip.service", calls)
+
+    def test_fresh_lock_is_silent(self):
+        self.env["LOCK_EPOCH"] = str(int(time.time()) - 86400)
+        self.run_update()
+        self.assertNotIn("notify-lock-stale", self.calls())
+
+    def test_unknown_lock_age_is_silent(self):
+        self.run_update()
+        self.assertNotIn("notify-lock-stale", self.calls())
 
     def assert_skipped(self, verdict):
         result = self.run_update()
