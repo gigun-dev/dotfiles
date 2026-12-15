@@ -18,10 +18,17 @@ in
     enable = true;
 
     # notebook は Colab と VS Code で交互に保存すると、execution_count と
-    # metadata.language_info.version の書き換えだけで差分が埋まる。全リポジトリで
-    # commit 時に落とす。出力は残す (--keep-output): lect-machine-learning では
-    # 実行結果ごと GitHub 上で提出・閲覧するため、出力を落とすと提出物が成り立たない。
-    attributes = [ "*.ipynb filter=nbstripout diff=ipynb" ];
+    # metadata.language_info.version の書き換えだけで差分が埋まる。commit 時に落とす
+    # filter と、diff から隠す textconv を下で定義する。出力は残す (--keep-output):
+    # lect-machine-learning では実行結果ごと GitHub 上で提出・閲覧するため、出力を
+    # 落とすと提出物が成り立たない。
+    #
+    # global に掛けるのは表示だけを変える diff=ipynb に限る。filter=nbstripout は
+    # 自分の repo の .gitattributes に書く。clean filter は git が比較する内容そのものを
+    # 変えるので、nbstripout を通さずに commit している他人の repo では触っていない
+    # notebook が常に変更ありと判定され、pull の autostash でも消えず merge が止まる
+    # (openai/codex で踏んだ)。
+    attributes = [ "*.ipynb diff=ipynb" ];
 
     settings = {
       user = {
@@ -30,10 +37,14 @@ in
         email = "117321963+gigun-dev@users.noreply.github.com";
       };
       ghq.user = "gigun-dev";
-      # git-wt が worktree を消すときに rm ではなく trash-cli (packages.nix) へ送る。
-      # nix 側だけに置く: trash は nix 管理の CLI なので、nix の無い環境 (git/gitconfig 共有先)
-      # に書くと `git wt -d` が存在しないコマンドを呼んで壊れる。
-      wt.remover = "trash";
+      # git-wt が worktree を消すときに rm ではなく ゴミ箱へ送る。macOS は標準の /usr/bin/trash で
+      # Finder のゴミ箱 (~/.Trash) に入れる (ryoppippi/dotfiles の trashCommand と同じ)。
+      # Why not trash-cli を macOS でも使う: XDG のゴミ箱 (~/.local/share/Trash) に入り、Finder に
+      # 出ず自動削除も効かないので、消した worktree が .build ごと溜まり続けた (2026-11-26 に 5.1GB)。
+      # nix 側だけに置く: Linux の trash は nix 管理の CLI なので、nix の無い環境
+      # (git/gitconfig 共有先) に書くと `git wt -d` が存在しないコマンドを呼んで壊れる。
+      wt.remover =
+        if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/trash" else lib.getExe' pkgs.trash-cli "trash";
       init.defaultBranch = "main";
       pull.rebase = true;
       push = {
@@ -61,7 +72,20 @@ in
       # gh CLI を git の credential helper として使用 (Mac/Linux 共通)
       # 新マシンでは `gh auth login` 1 回で git push/pull が動く
       # Windows は GCM (Git Credential Manager) が標準、別途
-      credential.helper = "!${pkgs.gh}/bin/gh auth git-credential";
+      # 先頭の空値で継承した helper 一覧を消す。nix の git は system gitconfig に
+      # osxkeychain を持ち、gh より先に呼ばれて git 更新のたびにキーチェーンの許可を求める。
+      # gh が扱えるのは GitHub だけなので、他ホストは継承した helper のまま残す (ryoppippi と同じ形)
+      credential =
+        let
+          gh = [
+            ""
+            "!${pkgs.gh}/bin/gh auth git-credential"
+          ];
+        in
+        {
+          "https://github.com".helper = gh;
+          "https://gist.github.com".helper = gh;
+        };
 
       filter.nbstripout = {
         clean = "${nbstripout} ${nbstripoutArgs}";

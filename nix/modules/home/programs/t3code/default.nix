@@ -75,7 +75,8 @@ let
     # それを丸ごと上書きするので、正本を 1 つにするため null で消す。
     storageCleanup = {
       worktreeKeepWhen = "uncommitted-changes";
-      worktreeAfterDays = 14;
+      worktreeAfterDays = 2;
+      worktreeSettledAfterDays = 1;
       worktreeOnMerge = true;
       worktreeOnDelete = true;
       worktreeUnchanged = true;
@@ -122,6 +123,14 @@ let
           pi = {
             displayName = "Pi";
             config.binaryPath = lib.getExe llmAgents.pi;
+          };
+          # agy を指すと T3 Code は `agy acp` を起動し、~/.gemini/config/plugins.json の
+          # plugin (MCP と skill) が T3 のセッションにも届く。
+          # Why not 空 (T3 が落とす agy_acp_server): plugin の仕組みを持たず、読む MCP は
+          # T3 の profile 内の config/mcp_config.json だけ。REA などの plugin が見えない。
+          antigravity = {
+            displayName = "Antigravity";
+            config.binaryPath = lib.getExe llmAgents.antigravity-cli;
           };
         };
 
@@ -186,6 +195,20 @@ lib.mkIf (isDarwin || isLinux) {
   # Linux の t3 は nixpkgs の t3code (systemd service が参照) なので ~/.t3/bin は使わない。
   home.sessionPath = lib.mkIf isDarwin [ "$HOME/.t3/bin" ];
 
+  # Connect の URL は端末ごとに異なる。認可は各クライアント側に任せる。
+  home.activation.configureT3ConnectMcp =
+    lib.hm.dag.entryAfter
+      [
+        "configureClaudeSettings"
+        "configureAgyMcpConfig"
+        "writeCodexConfig"
+        "syncCodexGigunPlugins"
+      ]
+      ''
+        $DRY_RUN_CMD ${lib.getExe pkgs.python3} ${./connect-mcp.py} \
+          ${lib.getExe pkgs.nushell} ${../codex/merge-config.nu}
+      '';
+
   home.activation.configureT3codeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     ${lib.optionalString isLinux "if [ -e /etc/NIXOS ]; then"}
     SETTINGS_DIR="${t3codeStateDir}"
@@ -196,6 +219,20 @@ lib.mkIf (isDarwin || isLinux) {
       ${mergeSettings "client-settings.json" clientSettings}
       ${mergeKeybindings "keybindings.json" keybindings}
     ''}
+    # T3 Code は Antigravity を `--gemini-dir ~/.t3/userdata/providers/antigravity/<hash>
+    # --app-data-dir antigravity-acp` で隔離起動し、GEMINI.md / AGENTS.md / skills だけ
+    # ~/.gemini から自動リンクする。MCP 設定と OAuth トークンも ~/.gemini 側の正本を
+    # 共有できるよう、既存プロファイルに symlink を張る（正本は programs/agy/default.nix が管理）。
+    for profile_dir in "$SETTINGS_DIR/providers/antigravity"/*; do
+      if [ -d "$profile_dir/config" ]; then
+        ln -sfn "${config.home.homeDirectory}/.gemini/config/mcp_config.json" \
+          "$profile_dir/config/mcp_config.json"
+      fi
+      if [ -d "$profile_dir/antigravity-acp" ] && [ -e "${config.home.homeDirectory}/.gemini/antigravity-cli/mcp_oauth_tokens.json" ]; then
+        ln -sfn "${config.home.homeDirectory}/.gemini/antigravity-cli/mcp_oauth_tokens.json" \
+          "$profile_dir/antigravity-acp/mcp_oauth_tokens.json"
+      fi
+    done
     ${lib.optionalString isLinux "fi"}
   '';
 }

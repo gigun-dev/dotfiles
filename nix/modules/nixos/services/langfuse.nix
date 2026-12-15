@@ -8,7 +8,8 @@ let
   dotfilesDir = "/home/${username}/ghq/github.com/gigun-dev/dotfiles";
   composeSource = ../../../../infra/langfuse/compose.yaml;
   composeFile = "/etc/langfuse/compose.yaml";
-  environmentFile = config.age.secrets.langfuse-env.path;
+  clickhouseConfig = ../../../../infra/langfuse/clickhouse-low-load.xml;
+  environmentFile = config.dotfiles.runtimeSecretFiles.langfuseEnv;
 
   waitUntilReady = pkgs.writeShellScript "langfuse-wait-until-ready" ''
     set -eu
@@ -109,6 +110,8 @@ in
   environment.systemPackages = [ pkgs.docker-compose ];
 
   environment.etc."langfuse/compose.yaml".source = composeSource;
+  # compose.yaml が ./ 相対で bind mount するので、同じ /etc/langfuse に並べる。
+  environment.etc."langfuse/clickhouse-low-load.xml".source = clickhouseConfig;
 
   # Cloudflare Access protects one browser origin. Langfuse returns presigned
   # MinIO URLs for media, so route the bucket prefix through that same origin;
@@ -156,15 +159,6 @@ in
     };
   };
 
-  age.secrets.langfuse-env = {
-    file = ../../../../secrets/langfuse-env.age;
-    # 更新提案 unit は compose の構文検証だけ gigun として行うため、
-    # 平文はリポジトリ所有者だけが読めるようにする。起動 unit は root なので読める。
-    owner = username;
-    group = "users";
-    mode = "0400";
-  };
-
   systemd.services.langfuse = {
     description = "Langfuse v4 observability stack";
     wantedBy = [ "multi-user.target" ];
@@ -175,7 +169,10 @@ in
     ];
     wants = [ "network-online.target" ];
     unitConfig.ConditionPathExists = environmentFile;
-    restartTriggers = [ composeSource ];
+    restartTriggers = [
+      composeSource
+      clickhouseConfig
+    ];
 
     serviceConfig = {
       Type = "oneshot";

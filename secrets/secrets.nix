@@ -52,8 +52,6 @@ in
     backup
   ];
   "job-heartbeat-autoswitch.age".publicKeys = all;
-  "job-heartbeat-fast.age".publicKeys = all;
-  "job-heartbeat-slow.age".publicKeys = all;
   # Cloudflare トンネルの認証情報。cloudflared が credentialsFile として読む。
   "cloudflared-cloudflare-os.json.age".publicKeys = all;
 
@@ -68,7 +66,8 @@ in
   "gatekeeper-github-env.age".publicKeys = all;
 
   # Bark (iOS プッシュ通知) の宛先と暗号鍵。KEY=VALUE 形式で BARK_DEVICE_KEY /
-  # BARK_ENCRYPT_KEY / BARK_ENCRYPT_IV。
+  # BARK_ENCRYPT_KEY。旧BARK_ENCRYPT_IVは移行中だけ残り得るがconsumerは読まず、
+  # 通知ごとのrandom IVをrequestに付ける。
   #
   # 2026-09-05 に macOS Keychain から移した。Keychain には設定手順の記録が無く、
   # M4 Pro を失うと復旧できないうえ mini-vm から読めなかった (機械が読む秘密は

@@ -114,6 +114,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__wrap_up",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/japanese-guard.py",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionEnd": [
@@ -156,6 +166,15 @@
           {
             "type": "command",
             "command": "test ! -x \"$HOME/.config/iterm2/cc-status\" || \"$HOME/.config/iterm2/cc-status\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/japanese-guard.py",
+            "timeout": 10
           }
         ]
       }
@@ -220,10 +239,8 @@
     "padding": 0
   },
   "enabledPlugins": {
-    "agy-mcp@gigun": true,
     "auth-skills@better-auth-agent-skills": false,
     "cclens@cclens": true,
-    "chrome-devtools-mcp@gigun": true,
     "clangd-lsp@claude-plugins-official": true,
     "cloudflare@cloudflare": true,
     "cman@cman": true,
@@ -232,84 +249,68 @@
     "codex@openai-codex": true,
     "context7@claude-plugins-official": true,
     "decomposition@kuu-marketplace": true,
-    "deepwiki-mcp@gigun": true,
     "deploy-on-aws@agent-plugins-for-aws": false,
     "deslop@kuu-marketplace": true,
     "dig@kuu-marketplace": true,
-    "figmate-mcp@gigun": true,
     "firecrawl@claude-plugins-official": false,
     "fix-ci@kuu-marketplace": true,
     "frontend-design@claude-plugins-official": true,
     "github@claude-plugins-official": false,
     "gopls-lsp@claude-plugins-official": true,
-    "ios-skills@gigun": false,
     "lua-lsp@claude-plugins-official": false,
-    "markitdown-mcp@gigun": true,
-    "next-devtools-mcp@gigun": true,
     "postman@claude-plugins-official": false,
     "skill-creator@claude-plugins-official": true,
-    "stripe@claude-plugins-official": true,
+    "stripe@claude-plugins-official": false,
     "supabase@claude-plugins-official": false,
     "swift-lsp@claude-plugins-official": true,
-    "tableplus-mcp@gigun": false,
-    "telemetry@gigun": true,
     "typescript-lsp@claude-plugins-official": true,
-    "japanese-tech-writing@gigun": true,
-    "todo@gigun": true,
-    "langfuse@gigun": true,
-    "hallmark@gigun": true,
-    "ota-deploy@gigun": true,
     "asc@rorkai": true,
-    "asc-mcp@gigun": true,
     "html-plan@claude-community": true,
-    "modern-web-guidance@gigun": true,
     "mattpocock-skills@claude-plugins-official": true,
-    "hono@hono": true,
-    "emil@gigun": true,
-    "harness@gigun": true,
-    "workers-fetch@gigun": true,
-    "worktree@gigun": true,
-    "t3@gigun": true,
-    "cross-agent@gigun": true,
-    "edit-skills@gigun": true,
-    "git-workflow@gigun": true
+    "hono@hono": true
   },
   "extraKnownMarketplaces": {
     "agent-browser": {
       "source": {
         "source": "github",
         "repo": "vercel-labs/agent-browser"
-      }
+      },
+      "autoUpdate": true
     },
     "better-auth-agent-skills": {
       "source": {
         "source": "github",
         "repo": "better-auth/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "cclens": {
       "source": {
         "source": "github",
         "repo": "lambdalisue/cclens"
-      }
+      },
+      "autoUpdate": true
     },
     "claude-plugins-official": {
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-official"
-      }
+      },
+      "autoUpdate": true
     },
     "cloudflare": {
       "source": {
         "source": "github",
         "repo": "cloudflare/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "cman": {
       "source": {
         "source": "github",
         "repo": "laiso/cman"
-      }
+      },
+      "autoUpdate": true
     },
     "gigun": {
       "source": {
@@ -321,49 +322,57 @@
       "source": {
         "source": "github",
         "repo": "gvzdv/claudish-to-english"
-      }
+      },
+      "autoUpdate": true
     },
     "kuu-marketplace": {
       "source": {
         "source": "github",
         "repo": "fumiya-kume/claude-code"
-      }
+      },
+      "autoUpdate": true
     },
     "openai-codex": {
       "source": {
         "source": "github",
         "repo": "openai/codex-plugin-cc"
-      }
+      },
+      "autoUpdate": true
     },
     "skills": {
       "source": {
         "source": "github",
         "repo": "humanlayer/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "supabase-agent-skills": {
       "source": {
         "source": "github",
         "repo": "supabase/agent-skills"
-      }
+      },
+      "autoUpdate": true
     },
     "rorkai": {
       "source": {
         "source": "github",
         "repo": "rorkai/app-store-connect-cli-skills"
-      }
+      },
+      "autoUpdate": true
     },
     "claude-community": {
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-community"
-      }
+      },
+      "autoUpdate": true
     },
     "hono": {
       "source": {
         "source": "github",
         "repo": "honojs/skills"
-      }
+      },
+      "autoUpdate": true
     }
   },
   "language": "Japanese",
@@ -416,7 +425,6 @@
     ]
   },
   "voiceEnabled": true,
-  "model": "fable",
   "subagentPromptCacheTtl": "1h",
   "autoMemoryEnabled": false
 }

@@ -1,19 +1,44 @@
-# Linux CI の一時的な切り替え案
+# Linux CI の本人確認済みself-hosted fallback
 
-通常は GitHub-hosted を使う。本人が内容を確認した commit に限り、repository variable `DOTFILES_LINUX_CI=self-hosted` と `DOTFILES_CI_REVIEWED_SHA=<完全な commit SHA>` を設定すると、Nix CI の `changes` / `check` / `build` は専用 label `dotfiles-reviewed` の runner を選ぶ。PR は GitHub が生成する merge commit SHA、push / workflow_dispatch は実行対象 SHA を照合する。PR の head や base が進むと merge commit も変わるため再確認が必要。値が一致しなければ hosted を選ぶ。自動切り替えではない。
+GitHub-hosted runnerを通常経路とする。課金等で利用できない期間だけ、本人がreviewした完全SHAをselectorへ設定し、専用labelのephemeral self-hosted runnerへ対象jobを送る。PRではGitHub生成merge SHA、push / workflow dispatchでは実行SHAを照合する。baseやheadが動けば再確認する。
 
-## mini-vm の候補
+selector変数とrunner labelは認可境界ではない。workflowを編集できる主体は条件も変えられるため、runner起動前に対象SHA、workflow差分、queued jobを人が確認する。
 
-[未 import の NixOS module 案](../ci/linux-runner/mini-runner.nix) は、専用 system user、NixOS の GitHub runner と systemd sandbox を定義する。既定は無効で、明示的に import・有効化しない限りユーザーやサービスを作らない。短命の registration token は Nix store 外から渡す。1 job で登録解除する ephemeral runner とし、自動再登録・boot 起動はしない。ユーザーに sudo、docker group や `trusted-users` を与えない。NixOS 標準 runner module は登録前処理の一部を root で実行するため、導入・起動時はその権限と短命 token の受け渡しを別途確認する。
+## 信頼の起点
 
-systemd は `ProtectHome` / `ProtectSystem` / `NoNewPrivileges` 等の NixOS module の既定に加え、Docker socket、agenix のリンクと実ディレクトリ、秘密ディレクトリと Tailscale socket を隠す。ただし、これは VM や強いネットワーク隔離ではない。ジョブは同じ kernel とネットワークを使い、公開された store や到達可能なサービス、ジョブ自身の token と runner の認証情報にはアクセスし得る。既存の秘密・socket・home の実際の権限とサービス到達先を登録前に確認する。信頼できないコードには使用しない。
+fallbackの専用user・unit・sandboxは、required CIがgreenになったmainの信頼済みgenerationへ事前導入し、unitはboot targetへ紐付けず既定停止にする。非常時に行うroot操作は、短命registration tokenの配置と、その既存unitの明示起動・停止・cleanupだけに限定する。
 
-mini-vm の Nix daemon を非 trusted client として使用し、job ごとの Nix client に `accept-flake-config = true`、`max-jobs = 1`、`cores = 2` を設定する。既存の daemon 設定や trusted-users は変えず、GitHub Actions の writable `/nix` cache も復元しない。ただし production と同じ store を読み、daemon を通じて新しい store path やディスク使用量を増やす。store は秘密の保管場所にしない。daemon の sandbox と binary cache の信頼設定、非 trusted client が必要な build / substituter を使えることは実機検証が必要。Nix sandbox は build を対象とし、checkout / action / shell 全体を覆わない。`max-jobs` は client の同時 local build 数、`cores` は builder への並列度の目安であり、他 client や builder 自身に対する厳密な CPU・メモリ上限ではない。runner unit の CPU・メモリ制限は外部 nix-daemon が起動する build に伝播しない。必要な空き資源を確認し、既存サービスへの影響を監視する。
+候補PRのNixOS構成をrootでactivateしてrunnerをbootstrapしてはならない。system switchはrunner以外のactivation、秘密の再配送、既存serviceの再起動も実行するため、CI前の候補コードをhost管理境界の内側で先に動かすことになる。候補SHAは、信頼済みgenerationから起動した非特権runnerのjob入力としてだけ扱う。
 
-SHA 変数と label は認可境界ではない。同じ repository の別 workflow も label を指定でき、workflow 自体を編集できる人は SHA 条件も変更できる。private repository の本人確認済みコードだけを対象にし、runner を起動する前に実行対象と他の queued job を確認し、使用後は停止・登録解除と作業領域の消去を確認する。runner が利用可能な間の想定外 job 割当を完全には防げないため、repository と workflow の権限を確認する。再利用前に状態を消しても、信頼できないコードを安全に実行できる保証にはならない。
+2026-11-09のPR #137受入では、候補merge SHAのgenerationを一時的にswitchしてから元generationへ戻した。この一回限りの非常時受入とcleanup結果は有効だが、恒常設計の前例にはしない。ryoppippiとの共通点はhosted runner既定・常駐self-hostedなし・必要時だけ宣言的かつ短命という範囲であり、候補generation switchはgigun固有の一時措置として分ける。
 
-macOS ランナーを使う `macos-regressions.yaml` と `mini-ansible` の `native` は手動実行 (workflow_dispatch) だけで、push / PR では走らない (macOS は分の消費が Linux の 10 倍)。常時走る `mini-ansible` の `portable` は hosted の ubuntu。Linux 側の結果は macOS 検証を代替しないので、Darwin の回帰は Pro 上の `nix build .#checks.aarch64-darwin.*`、Ansible の native fixture は `sh ansible/mini-macos/verify.sh native` で手元確認する。branch protection の必須 check は `check` / `build` だけで、この変更の影響を受けない。mini-vm autoswitch は対象 commit の GitHub Actions の失敗 check 全体も判定するため、`mini-ansible` の `portable` が失敗した commit や、手動実行した macOS job が失敗した commit は自動適用されない。手動実行しない限り macOS job の check run は存在せず、判定に現れない。
+## runnerの境界
 
-## 切り替えと戻し方
+[NixOS module](../ci/linux-runner/mini-runner.nix) はmini-vmの信頼済みgenerationに専用system userと既定停止のrunner unitを配置する。
 
-対象 SHA と他の待機 job を確認し、2 変数を設定してから新しい run を起動する。既に待機中の job は変数変更で自動的に振り直されない。短命 token を用意して runner を起動し、`changes` が終わったら登録解除を確認する。続く `check` と `build` はどちらが先に割り当てられてもよいが、一つずつ手動で再登録し、各 job の終了と登録解除を確認する。token が期限切れなら再発行する。いずれかの job が失敗した場合も後始末する。登録・ユーザー作成・systemd 適用・変数変更は別途承認する。検証後は service を停止し、残った runner の登録を解除、2 変数を元に戻し、専用 token・state・work・log を処理する。実際の 3 job、再登録、cleanup は未検証。
+- review済みの1 workflow runごとに登録し、そのrunの依存jobを順に処理したら解除する。boot起動や自動再登録をしない。
+- runner userへsudo、container group、Nix trusted userを与えない。
+- host secret、container control socket、overlay network control socketをrunnerから隠す。
+- registration tokenはNix storeへ入れず、job終了後にtoken、state、work、logを処理する。
+- systemd sandboxはVMでもnetwork isolationでもない。同じkernel、network、store、diskを共有する。
+- Nix daemonの非trusted clientでも、buildによるstore追加やdisk消費、到達可能なbinary cacheの影響は残る。
+
+信頼できないforkや未review codeには使用しない。状態を消して再利用しても、この境界を強くするものではない。
+
+## 実行とcleanup
+
+1. 現在の信頼済みgenerationに既定無効の専用unitが含まれ、候補generationへswitchしないことを確認する。
+2. 対象SHA、workflow差分、他のqueued jobを確認する。
+3. selectorを設定し、新しいrunを起動する。既にqueuedのjobは自動で振り直されない。
+4. 短命tokenで既存unitを明示起動し、runnerを一度だけ登録する。同じreview済みSHAのrunに属するjobだけが順に処理されることを確認する。
+5. aggregate gateを含むrun全体の終了後にrunnerを停止し、provider登録を削除する。次のrunでは新しい短命tokenで再登録する。
+6. failure、cancelled、skipped、結果欠落をaggregate gateが成功扱いしないことを確認する。
+7. 最後にrunner登録、selector、token、state、work、logの残存を確認して撤去する。unitと専用userは信頼済みgeneration内で無効のまま維持する。
+
+Linux結果はmacOS検証を代替しない。Darwin buildとAnsible native fixtureは対応hostで別に実行し、未実行を成功扱いしない。
+
+## 受入済み範囲
+
+2026-11-09、review済みPR mergeを対象にLinuxの変更判定、secret scan、check、build、aggregate gate、portable testが成功した。当時はjobごとのephemeral登録解除と、使用後のselector、token、runner state、work、log、専用unit / userの撤去も確認した。失敗fixtureをgateがfailureへ集約する経路も別に確認している。後続運用ではprivate CI制限時の効率を優先し、境界をreview済みworkflow run単位へ広げる。run間では登録と状態を再利用しない。
+
+この受入は当時のreview済みSHAだけを対象とし、後続commitや最終公開SHAを証明しない。public化前には最終SHAでLinux一式を再実行し、必要なmacOS検証を別gateとして記録する。

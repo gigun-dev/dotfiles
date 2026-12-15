@@ -2,51 +2,35 @@
   config,
   pkgs,
   lib,
-  shellLinksManagedByAnsible ? false,
+  gigunPlugins,
   ...
 }:
 let
   dotfilesPath = "${config.home.homeDirectory}/ghq/github.com/gigun-dev/dotfiles";
   mkLink = path: config.lib.file.mkOutOfStoreSymlink "${dotfilesPath}/${path}";
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  uvActivationInputs = builtins.path {
-    path = ../../../uv;
-    name = "uv-activation-inputs";
-    filter =
-      path: _:
-      builtins.elem path (
-        map toString [
-          ../../../uv
-          ../../../uv/sync-tools.sh
-          ../../../uv/tools.txt
-          ../../../uv/uv.toml
-        ]
-      );
+  claudeSettings = builtins.fromJSON (builtins.readFile ../../../claude/settings.json);
+  # Linux hosts need the shared plugin registry, but not Darwin-only permissions,
+  # hooks or prose carrying /Users paths. Keep the subset derived from the same
+  # source so enabled plugins cannot silently drift between Pro and mini-vm.
+  linuxClaudeSettings = {
+    inherit (claudeSettings) enabledPlugins extraKnownMarketplaces;
+  }
+  // {
+    extraKnownMarketplaces = claudeSettings.extraKnownMarketplaces // {
+      gigun = claudeSettings.extraKnownMarketplaces.gigun // {
+        source = claudeSettings.extraKnownMarketplaces.gigun.source // {
+          path = "${config.home.homeDirectory}/ghq/github.com/gigun-dev/claude-code";
+        };
+      };
+    };
   };
-
-  # launchd は StandardOutPath の親ディレクトリを作らないので、既存の ~/Library/Logs 直下に置く。
-  uvUpgradeLog = "${config.home.homeDirectory}/Library/Logs/uv-tool-upgrade.log";
-  # launchd の PATH は /usr/bin:/bin 程度なので、bark-notify.sh が使う age / jq を store から渡す。
-  # xxd・openssl・curl・readlink は macOS 標準のものを使う。
-  uvToolUpgrade = pkgs.writeShellScript "uv-tool-upgrade" ''
-    set -u
-    export PATH=${
-      lib.makeBinPath [
-        pkgs.age
-        pkgs.jq
-      ]
-    }:/usr/bin:/bin
-    date
-    out=$(UV_BIN=${pkgs.uv}/bin/uv ${pkgs.bash}/bin/bash "${uvActivationInputs}/sync-tools.sh" --upgrade 2>&1)
-    status=$?
-    printf '%s\n' "$out"
-    [ "$status" != 0 ] || exit 0
-    body=$(printf '%s\n' "$out" | grep -E 'upgrade に失敗|Takumi Guard|error' | tail -n 3)
-    jq -n --arg message "''${body:-exit $status}"$'\n'"詳細: ${uvUpgradeLog}" --arg cwd "${dotfilesPath}" \
-      '{title: "uv tool upgrade 失敗", message: $message, cwd: $cwd}' \
-      | "${dotfilesPath}/claude/hooks/bark-notify.sh" --job || true
-    exit "$status"
-  '';
+  claudeSettingsSource =
+    if isDarwin then
+      ../../../claude/settings.json
+    else
+      builtins.toFile "claude-settings-linux.json" (builtins.toJSON linuxClaudeSettings);
+  uvActivationInputs = import ./uv-activation-inputs.nix;
 
   # SF Symbols の CLI は自分の実行ファイルパスから親の .app を遡ってリソース
   # (Contents/Resources) を読むため、bundle の外へ symlink を張ると
@@ -57,6 +41,22 @@ let
   codexAgentsMd = pkgs.runCommand "codex-agents-md" { } ''
     sh ${../../../agents/codex-agents-md.sh} ${../../../agents} > $out
   '';
+
+  # gigun plugin は claude/settings.json に書かず、marketplace を正本にして live へ反映する
+  # (gigun-dev/claude-code todo 0070)。未記載のものだけ true で足し、GUI で切り替えた値は
+  # 残す。marketplace から消えたものは落とす。deep merge は宣言から消したキーを live に
+  # 残すので、harness・workers-fetch が消えた後も true のまま残っていた。
+  claudeGigunFilter = pkgs.writeText "claude-gigun-plugins.jq" ''
+    .enabledPlugins = (
+      (.enabledPlugins // {})
+      | with_entries(select(
+          (.key | endswith("@gigun") | not)
+          or ((.key | rtrimstr("@gigun")) as $n | $names | any(. == $n))
+        ))
+      | reduce $auto[] as $n (.; if has($n + "@gigun") then . else .[$n + "@gigun"] = true end)
+    )
+  '';
+  gigunJqArgs = "--argjson names ${lib.escapeShellArg (builtins.toJSON gigunPlugins.names)} --argjson auto ${lib.escapeShellArg (builtins.toJSON gigunPlugins.autoEnable)}";
 
   sfsymbolsWrapper = pkgs.writeShellScript "sfsymbols" ''
     exec "/Applications/SF Symbols.app/Contents/Executables/sfsymbols" "$@"
@@ -71,8 +71,6 @@ in
     # Langfuse の非秘密接続先。鍵は ~/.config/claude-code/langfuse.env に分離する。
     "claude-code/langfuse-endpoints.env".text =
       builtins.readFile ../../../claude/langfuse-endpoints.env;
-  }
-  // lib.optionalAttrs (!shellLinksManagedByAnsible) {
     "sheldon".source = mkLink "sheldon";
     "zeno".source = mkLink "zeno";
     "zsh/functions".source = mkLink "zsh/functions";
@@ -86,6 +84,9 @@ in
 
   # login 専用の PATH 追加も repository を正本にする（既存 .zprofile は HM が退避）。
   home.file.".zprofile".text = builtins.readFile ../../../zsh/.zprofile;
+
+  # ~/.gemini/config/plugins.json と REA / Ghidra は agent-plugins.nix、
+  # agy の settings.json / mcp_config.json は programs/agy/default.nix が持つ。
 
   # launchd-ui: unsigned app — download from GitHub Releases
   # https://github.com/azu/launchd-ui
@@ -148,28 +149,7 @@ in
     UV_BIN=${pkgs.uv}/bin/uv $DRY_RUN_CMD ${pkgs.bash}/bin/bash "${uvActivationInputs}/sync-tools.sh" || true
   '';
 
-  # uv tool の更新は activation から外し (オフラインで軽く保つ)、週 1 回ここで回す。
-  # 失敗は Claude hook と同じ Bark 経路 (bark-notify.sh --job) で知らせ、詳細は uvUpgradeLog に残す。
-  # Darwin だけ: mini-vm の uv tool は google-colab-cli 1 つで、Bark の秘密は system の
-  # agenix (root 管理) にあり home の unit から読めない。WSL は常時起動していない。
-  launchd.agents.uv-tool-upgrade = lib.mkIf isDarwin {
-    enable = true;
-    config = {
-      ProgramArguments = [ "${uvToolUpgrade}" ];
-      # 月曜 12:00。寝ていた回は起床時に 1 回だけ走る (launchd が取りこぼしをまとめる)。
-      StartCalendarInterval = [
-        {
-          Weekday = 1;
-          Hour = 12;
-          Minute = 0;
-        }
-      ];
-      ProcessType = "Background";
-      LowPriorityIO = true;
-      StandardOutPath = uvUpgradeLog;
-      StandardErrorPath = uvUpgradeLog;
-    };
-  };
+  # uv tool の更新は activation から外し (オフラインで軽く保つ)、maintenance.nix の uv-tool-upgrade が回す。
 
   # dotfiles リポの git hooks を有効化。pre-commit は nix fmt 自動適用 (CI fmt 失敗防止)、
   # post-merge/post-rewrite/post-checkout は pull した Nix 構成の自動 switch。
@@ -206,36 +186,67 @@ in
   # コピーだけでも UI/CLI が足したキーを switch が消してしまう。
   # merge なら宣言したキーが勝ち、宣言していないキーと書き込みは残る。object (enabledPlugins 等) は
   # キー単位で merge、配列 (permissions.allow, hooks 等) は正本のもので丸ごと置き換わる。
-  # 宣言から消したキーは live から自動では消えない。消すときは live も手で直す。
+  # 宣言から消したキーは live から自動では消えない。消すときは live も手で直す
+  # (gigun plugin だけは下の claudeGigunFilter が marketplace に合わせて足し引きする)。
   # schema 検証 (check-jsonschema) は $schema の取得にネットワークが要り、同梱するとスキーマが
   # 古びて誤検知するため入れず、JSON として壊れていないことだけ確認する。
-  # home 層は WSL / mini-vm と共有で、正本には Mac 固有のパスが含まれるため Darwin 限定。
-  home.activation.configureClaudeSettings = lib.mkIf isDarwin (
-    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      CLAUDE_DIR="${config.home.homeDirectory}/.claude"
-      SETTINGS_FILE="$CLAUDE_DIR/settings.json"
-      SOURCE_FILE="${../../../claude/settings.json}"
-      $DRY_RUN_CMD mkdir -p "$CLAUDE_DIR"
+  # Linux / mini-vm は Mac 固有のpermissions・hooks・proseを除き、plugin宣言とmarketplaceだけを
+  # 同じ正本から導出する。これにより端末固有設定を持ち込まずpluginの導入状態を揃える。
+  home.activation.configureClaudeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    CLAUDE_DIR="${config.home.homeDirectory}/.claude"
+    SETTINGS_FILE="$CLAUDE_DIR/settings.json"
+    SOURCE_FILE="${claudeSettingsSource}"
+    if [ -n "''${DRY_RUN_CMD:-}" ]; then
+      echo "would merge declarative Claude settings into $SETTINGS_FILE"
+    else
+      mkdir -p "$CLAUDE_DIR"
       if [ -L "$SETTINGS_FILE" ]; then
         # 旧運用の symlink は実体の内容を引き継いで通常ファイルにする
         LINK_COPY="$(mktemp "$CLAUDE_DIR/.settings.json.XXXXXX")"
-        cp "$SETTINGS_FILE" "$LINK_COPY" && $DRY_RUN_CMD mv "$LINK_COPY" "$SETTINGS_FILE" || rm -f "$LINK_COPY"
+        cp "$SETTINGS_FILE" "$LINK_COPY" && mv "$LINK_COPY" "$SETTINGS_FILE" || rm -f "$LINK_COPY"
       fi
       if [ -f "$SETTINGS_FILE" ]; then
         TEMP_FILE="$(mktemp "$CLAUDE_DIR/.settings.json.XXXXXX")"
-        if ! ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$SETTINGS_FILE" "$SOURCE_FILE" > "$TEMP_FILE"; then
+        if ! ${lib.getExe pkgs.jq} -s '.[0] * .[1]' "$SETTINGS_FILE" "$SOURCE_FILE" \
+          | ${lib.getExe pkgs.jq} ${gigunJqArgs} -f ${claudeGigunFilter} > "$TEMP_FILE"; then
           rm -f "$TEMP_FILE"
           echo "claude settings: merge failed; $SETTINGS_FILE is unchanged" >&2
           exit 1
         fi
-        $DRY_RUN_CMD chmod 644 "$TEMP_FILE"
-        $DRY_RUN_CMD mv "$TEMP_FILE" "$SETTINGS_FILE"
+        chmod 600 "$TEMP_FILE"
+        mv "$TEMP_FILE" "$SETTINGS_FILE"
       else
-        ${lib.getExe pkgs.jq} . "$SOURCE_FILE" > "$SETTINGS_FILE"
-        chmod 644 "$SETTINGS_FILE"
+        TEMP_FILE="$(mktemp "$CLAUDE_DIR/.settings.json.XXXXXX")"
+        if ! ${lib.getExe pkgs.jq} ${gigunJqArgs} -f ${claudeGigunFilter} "$SOURCE_FILE" > "$TEMP_FILE"; then
+          rm -f "$TEMP_FILE"
+          echo "claude settings: initialization failed; $SETTINGS_FILE was not created" >&2
+          exit 1
+        fi
+        chmod 600 "$TEMP_FILE"
+        mv "$TEMP_FILE" "$SETTINGS_FILE"
       fi
-    ''
-  );
+    fi
+  '';
+
+  # enabledPlugins から落とすだけでは install の記録が残り、Claude は cache を孤立扱い
+  # (.orphaned_at、14 日後に削除) にしない。2026-11-13 に移行した 11 個の cache が残った。
+  # marketplace に無い @gigun の user scope の記録は uninstall する。失敗は switch を止めず警告にする。
+  # Why not project scope も: project scope の記録はそのリポジトリの .claude/settings.json が持ち、
+  # uninstall はそのファイルを書き換える。switch から他のリポジトリを触らない (2026-11-14 に
+  # ebook2pdf の Swift plugin で "installed in project scope, not user" と失敗した)。
+  home.activation.uninstallStaleClaudeGigunPlugins =
+    lib.hm.dag.entryAfter [ "configureClaudeSettings" ]
+      ''
+        INSTALLED="${config.home.homeDirectory}/.claude/plugins/installed_plugins.json"
+        if [ -f "$INSTALLED" ]; then
+          for plugin in $(${lib.getExe pkgs.jq} -r ${gigunJqArgs} \
+            '.plugins // {} | to_entries[] | select(.key | endswith("@gigun")) | select(any(.value[]; .scope == "user")) | .key | select((rtrimstr("@gigun")) as $n | $names | any(. == $n) | not)' \
+            "$INSTALLED"); do
+            $DRY_RUN_CMD ${lib.getExe pkgs.claude-code} plugin uninstall "$plugin" >/dev/null \
+              || echo "claude: $plugin を uninstall できなかった" >&2
+          done
+        fi
+      '';
 
   # .zshrc は programs.zsh が管理するため home.file ではなく
   # home.activation で強制シンボリックリンク (ryoppippi パターン)
@@ -246,10 +257,8 @@ in
       [ -e "$dst" ] && mv "$dst" "$dst.backup"
       ln -sf "$src" "$dst"
     }
-    ${lib.optionalString (!shellLinksManagedByAnsible) ''
-      link_force "${dotfilesPath}/zsh/.zshrc" "${config.home.homeDirectory}/.zshrc"
-      link_force "${dotfilesPath}/zsh/.zshenv" "${config.home.homeDirectory}/.zshenv"
-    ''}
+    link_force "${dotfilesPath}/zsh/.zshrc" "${config.home.homeDirectory}/.zshrc"
+    link_force "${dotfilesPath}/zsh/.zshenv" "${config.home.homeDirectory}/.zshenv"
 
     # Claude Code (~/.claude/ は memory/log 等があるので個別リンク)
     # 指示の正本は agents/。Claude は AGENTS.md の `@~/.claude/shared/*.md` で断片を読むので、

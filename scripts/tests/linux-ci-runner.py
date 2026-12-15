@@ -52,20 +52,6 @@ esac''',
         (self.bin / "nix").unlink()
         self.assertNotEqual(self.run_preflight().returncode, 0)
 
-    def test_workflow_writes_multiline_nix_config(self):
-        workflow = (ROOT / ".github/workflows/nix-build.yaml").read_text()
-        commands = [line.strip() for line in workflow.splitlines()
-                    if line.strip().startswith("printf 'NIX_CONFIG<<EOF")]
-        self.assertEqual(len(commands), 2)
-        output = Path(self.tmp.name) / "github-env"
-        for command in commands:
-            output.write_text("")
-            subprocess.run([os.environ.get("TEST_BASH", "/bin/bash"), "-c", command],
-                           env={"GITHUB_ENV": str(output)}, check=True)
-            self.assertEqual(output.read_text(),
-                             "NIX_CONFIG<<EOF\naccept-flake-config = true\n"
-                             "max-jobs = 1\ncores = 2\nEOF\n")
-
 
 if __name__ == "__main__":
     unittest.main()

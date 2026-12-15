@@ -28,6 +28,15 @@ Guard 個別評価の成功は、全体ビルドや activation の成功を示�
 activation の dry-run でも独自処理が書き込む場合があるため、検査に使わない。
 新規ファイルは Git flake の対象になるよう、内容を確認して個別に stage する。
 
+## T3 Connect を使う端末
+
+1. T3 Code の Settings → Sharing & access で、接続先の端末を確かめて MCP URL をコピーする。
+2. `~/.config/t3/mcp-url` にその URL を1行で保存する。親ディレクトリは `mkdir -p ~/.config/t3` で作成できる。保存するのは `https://<ホスト名>.t3coderelay.com/mcp` だけで、認証コードは書かない。
+3. Pro では `nix run .#switch` を実行する。Home Manager が Claude Code、Codex、agy のユーザー設定に同じ `t3-code` を登録する。Claude Code のスキルは `~/ghq/github.com/gigun-dev/claude-code` から参照するため、このリポジトリも用意しておく。
+4. 初回と認証期限切れの際は、各クライアントで承認する。Claude Code は `claude mcp login t3-code`、Codex は `codex mcp login t3-code`、agy は `/mcp` → `t3-code` → Authenticate を使う。
+
+接続先を変えるときは URL を更新して再適用する。ファイルを削除すると以後の同期だけが止まり、適用済みの設定は残る。
+
 ## 開発と検証を行う場所
 
 用途は固定せず、対象コードと必要な検証で実行先を選ぶ。
@@ -36,7 +45,7 @@ activation の dry-run でも独自処理が書き込む場合があるため、
 |---|---|
 | Pro (Apple Silicon) | macOS 開発と Ansible controller のローカル検証に使用。2026-10-29 に固定依存で lint、3 playbook の構文検査、ローカル fixture 20 件が成功。対象への SSH・apply は未実施 |
 | mini (Intel macOS) | Xcode と Swift 6.2.4 の存在を確認済み。`ebook2pdf` の `ce30bb0` で build と合成 fixture 4 件のテストが成功。画面取得・UI・Vision 等に依存する実画面の GUI 検証は未実施 |
-| mini-vm (Linux) | Linux のサービス・開発を担う。今回の guest runtime と開発依存の状態は未確認。macOS 固有 API や画面操作の検証は Mac で行う |
+| mini-vm (Linux) | Linux のサービス・開発を担う。Claude の共有 plugin 宣言適用と、Codex の Git marketplace からの `t3` 導入・実セッション読込を 2026-11-10 に確認済み。外部 marketplace の更新は通常 switch と分離する。macOS 固有 API や画面操作の検証は Mac で行う |
 
 `ebook2pdf` の一部テストは画面撮影・オーバーレイ表示を伴うため、非 GUI の fixture と区別する。
 GUI の実地検証は人の操作でも行える。Computer Use は観察・操作の補助であり、必須ではない。
@@ -79,7 +88,7 @@ Intel mini は [Ansible への段階移行](mini-ansible.md)を準備中。既�
 最新Intel構成が評価不能なため Nix 導入済み Intel Mac の bootstrap は引き続き停止する。
 移管済み対象には旧bootstrapを重ねず、対象別の管理者を確認する。
 Guard 限定は `bash bootstrap.sh --guard-only`、読取検査は `bash scripts/check.sh`。
-旧包括経路を意図して使う場合だけ `--legacy`、番人も必要なら `--net-watchdog`。
+旧包括経路を意図して使う場合だけ `--legacy`。mini の番人 (network-watchdog) は Ansible の `net_watchdog` target が持つ。
 Nix 未導入の場合もこの包括経路に入り、CLT/Homebrew/uv tools の導入やリンク・launchd変更を伴う。
 Guard の正本が欠けた checkout では、これらを始める前に停止する。
 今回 mini と VM には接続・適用していない。

@@ -12,6 +12,15 @@
 }:
 let
   username = "gigun";
+  sopsHostIdentityPath = "/var/lib/sops-nix/key.txt";
+  ensureSopsHostIdentity = pkgs.writeShellApplication {
+    name = "ensure-sops-host-identity";
+    runtimeInputs = [
+      pkgs.age
+      pkgs.coreutils
+    ];
+    text = builtins.readFile ../../../scripts/ensure-sops-host-identity.sh;
+  };
 
   # nixpkgs の更新を待たず、Cloudflare のセキュリティ修正版だけを固定する。
   # Tunnel service と host CLI は同じ derivation を参照する。
@@ -52,13 +61,13 @@ let
   # 更新手順: version を上げ、`curl -sL https://github.com/pingdotgg/t3code/releases/download/v<ver>/SHA256SUMS`
   # の linux-x64 行 (hex) を `nix hash convert --hash-algo sha256 --to sri <hex>` で SRI にして hash に入れる。
   # Pro の版と揃える。`t3 update` / アプリ内更新は store が読み取り専用なので使えない。
-  t3codeVersion = "0.1.7";
+  t3codeVersion = "0.1.8";
   t3codeOfficial = pkgs.stdenvNoCC.mkDerivation {
     pname = "t3code-official";
     version = t3codeVersion;
     src = pkgs.fetchurl {
       url = "https://github.com/pingdotgg/t3code/releases/download/v${t3codeVersion}/t3-${t3codeVersion}-linux-x64.tar.gz";
-      hash = "sha256-wImJK/eSLi5zxvRKXR6hJcmfcON4wYNhy77S+6GSDmw=";
+      hash = "sha256-ucSdwAwj+7xZYb2v8tiOVW2WyNvWOMRQHik3xwZQqeU=";
     };
     dontBuild = true;
     dontFixup = true;
@@ -107,11 +116,12 @@ let
   # Why not protection API から毎回読む: 読むのに admin 権限が要り、無人経路のトークンを
   # 絞る old:DF-37 と両立しない。
   requiredChecksJson = builtins.toJSON [
-    "check"
-    "build"
+    "nix-ci-gate"
   ];
   # 見送りの理由を通知 unit へ渡す。/run は tmpfs なので再起動で消えてよい。
   autoswitchSkipReason = "/run/dotfiles-autoswitch-skip-reason";
+  autoswitchLockStaleReason = "/run/dotfiles-autoswitch-lock-stale-reason";
+  barkEnvironmentFile = config.dotfiles.runtimeSecretFiles.barkEnv;
 
   langfuseRollbackSafe = pkgs.writeShellScript "langfuse-rollback-safe" (
     builtins.readFile ../../../infra/langfuse/scripts/rollback-safe.sh
@@ -252,12 +262,6 @@ let
         mini-vm-autoswitch) DOTFILES_JOB_HEARTBEAT_TOKEN_FILE=${
           lib.escapeShellArg (jobHeartbeatConfig.tokenFiles.mini-vm-autoswitch or "")
         } ;;
-        mini-vm-lock-fast) DOTFILES_JOB_HEARTBEAT_TOKEN_FILE=${
-          lib.escapeShellArg (jobHeartbeatConfig.tokenFiles.mini-vm-lock-fast or "")
-        } ;;
-        mini-vm-lock-slow) DOTFILES_JOB_HEARTBEAT_TOKEN_FILE=${
-          lib.escapeShellArg (jobHeartbeatConfig.tokenFiles.mini-vm-lock-slow or "")
-        } ;;
       esac
     fi
   '';
@@ -356,10 +360,10 @@ let
   '';
 
   # unit の失敗を Bark (iOS プッシュ) へ届ける。$1 = journal を読む unit、$2 = 通知タイトル。
-  # 呼び出し側は `EnvironmentFile = "-/run/agenix/bark-env"` で BARK_* を渡すこと。
+  # 呼び出し側はhost構成が選んだoptionalなEnvironmentFileでBARK_*を渡すこと。
   #
   # 括り出してあるのは、暗号化の手順を unit ごとに写すと Bark アプリ側の復号設定
-  # (鍵と IV は 1 組しか持てない) と食い違ったときの直す場所が増えるため。形式
+  # (鍵は 1 組しか持てない) と食い違ったときの直す場所が増えるため。形式
   # (AES-256-CBC、ciphertext と iv を form で POST) は macOS 側の
   # claude/hooks/bark-notify.sh と必ず揃えること。
   #
@@ -377,7 +381,6 @@ let
     # 秘密が無い機械では黙って終わる (失敗自体は journal に残る)。
     [ -n "''${BARK_DEVICE_KEY:-}" ] || exit 0
     [ -n "''${BARK_ENCRYPT_KEY:-}" ] || exit 0
-    [ -n "''${BARK_ENCRYPT_IV:-}" ] || exit 0
 
     push_url="''${BARK_PUSH_URL:-https://api.day.app/$BARK_DEVICE_KEY}"
     # device key を含む route は秘密。HTTP への誤設定は送信せず、URL もログに出さない。
@@ -447,14 +450,18 @@ let
       '{title: $title, body: $body, group: $group, level: $level} + (if $url == "" then {} else {url: $url} end)')
 
     key_hex=$(printf '%s' "$BARK_ENCRYPT_KEY" | ${pkgs.coreutils}/bin/od -An -tx1 | ${pkgs.coreutils}/bin/tr -d ' \n')
-    iv_hex=$(printf '%s' "$BARK_ENCRYPT_IV" | ${pkgs.coreutils}/bin/od -An -tx1 | ${pkgs.coreutils}/bin/tr -d ' \n')
+    # Barkはrequestのivを保存済みfallbackより優先する。固定CBC IVを再利用せず、
+    # 12 random bytesを16文字base64へして通知ごとに新しいIVを渡す。
+    encrypt_iv=$(${pkgs.openssl}/bin/openssl rand -base64 12)
+    [ "$(${pkgs.coreutils}/bin/printf %s "$encrypt_iv" | ${pkgs.coreutils}/bin/wc -c | ${pkgs.coreutils}/bin/tr -d ' ')" = 16 ] || exit 1
+    iv_hex=$(printf '%s' "$encrypt_iv" | ${pkgs.coreutils}/bin/od -An -tx1 | ${pkgs.coreutils}/bin/tr -d ' \n')
 
     ciphertext=$(printf '%s' "$payload" \
       | ${pkgs.openssl}/bin/openssl enc -aes-256-cbc -K "$key_hex" -iv "$iv_hex" -base64 -A)
 
     response=$(${pkgs.curl}/bin/curl -fsS -m 30 --retry 3 \
       --data-urlencode "ciphertext=$ciphertext" \
-      --data-urlencode "iv=$BARK_ENCRYPT_IV" \
+      --data-urlencode "iv=$encrypt_iv" \
       "$push_url" 2>/dev/null) || {
       echo "Bark の失敗通知 HTTP 受付に失敗" >&2
       exit 1
@@ -467,83 +474,21 @@ let
     echo "Bark 失敗通知受付済み (code=200)"
   '';
 
-  # flake.lock の更新を「提案」する本体。$1 がレーン名で、更新する input が変わる。
-  # 呼ぶのは dotfiles-lock-propose@<lane>.service (下の unit にレーンの設計を書いてある)。
-  dotfilesLockPropose = pkgs.writeShellScript "dotfiles-lock-propose" ''
+  barkSmokeBody = pkgs.writeText "bark-notify-smoke-body" ''
+    mini-vm の Bark runtime secret と送信経路を手動確認
+  '';
+  barkNotifySmoke = pkgs.writeShellScript "bark-notify-smoke" ''
     set -eu
-    set -o pipefail
-
-    lane=$1
-    case "$lane" in
-      # AI ツール。上流が速く動くので日次で追う (codex を早く受け取るのがこの仕組みの動機)。
-      fast) targets="llm-agents claude-code-overlay cclens" ;;
-      # 引数を渡さない `nix flake update` は全 input が対象。
-      slow) targets="" ;;
-      *)
-        echo "未知のレーン: $lane" >&2
-        exit 1
-        ;;
+    [ -n "''${BARK_DEVICE_KEY:-}" ] || exit 1
+    [ "$(${pkgs.coreutils}/bin/printf %s "''${BARK_ENCRYPT_KEY:-}" | ${pkgs.coreutils}/bin/wc -c | ${pkgs.coreutils}/bin/tr -d ' ')" = 32 ] || exit 1
+    case "''${BARK_PUSH_URL:-https://api.day.app/$BARK_DEVICE_KEY}" in
+      https://*) ;;
+      *) exit 1 ;;
     esac
-
-    heartbeat_source="mini-vm-lock-$lane"
-    ${jobHeartbeatSnapshot}
-    heartbeat_receipt=$(${jobHeartbeat} begin --source "mini-vm-lock-$lane") || heartbeat_receipt=
-
-    # systemd が StateDirectory で用意する。手で叩くときのために既定値も持たせる。
-    state=''${STATE_DIRECTORY:-/var/lib/dotfiles-lock-trial}
-    log="$state/$lane.log"
-    branch="auto/lock-$lane"
-
-    # Clone from upstream so proposal refs never share the runtime checkout's .git.
-    # Keep failed candidates for inspection; never prune legacy runtime worktrees.
-    trial=$(mktemp -d "$state/$lane-clone.XXXXXX")
-    trap 'status=$?; if [ "$status" -eq 0 ]; then rm -rf "$trial"; else echo "proposal failed; retained clone: $trial" >&2; fi' EXIT
-    git clone --quiet --no-hardlinks --single-branch --branch main \
-      https://github.com/${dotfilesRepo}.git "$trial"
-    cd "$trial"
-    # shellcheck disable=SC2086  # 空なら「全 input」の意味なので、あえて分割展開させる
-    nix flake update $targets 2>&1 | tee "$log"
-
-    if git diff --quiet -- flake.lock; then
-      echo "$lane: lock に差分なし"
-      ${jobHeartbeat} send --receipt "$heartbeat_receipt" || true
-      exit 0
-    fi
-
-    # ビルドの**前**に commit する。dirty なまま build すると nix が見るのは作業ツリー
-    # だが、merge されるのは commit の中身。検証対象と提案物を同一にする。
-    git add flake.lock
-    git commit --quiet -m "chore(deps): flake.lock を更新 ($lane)" -m "$(cat "$log")"
-
-    # 本番と同じ機械・同じ構成で検証する。これがこの設計の主な利点で、GitHub Actions の
-    # ubuntu runner でのビルドに勝る点。
-    nix build --no-link '.#nixosConfigurations.mini-vm.config.system.build.toplevel'
-    nix build --no-link '.#homeConfigurations.gigun-mini-vm.activationPackage'
-
-    # 毎回 origin/main から作り直すので force で上書きする。PR が開いていれば
-    # この push だけで中身が入れ替わる (作り直さない)。
-    git push --quiet --force origin "HEAD:refs/heads/$branch"
-
-    body=$(printf '%s\n\n```\n%s\n```\n' \
-      "mini-vm がこの lock で nixosConfigurations.mini-vm と homeConfigurations.gigun-mini-vm のビルドを確認済み。" \
-      "$(cat "$log")")
-
-    # `.[0].number` ではなく `.[].number`。前者は PR が無いとき空ではなく "null" を出す。
-    open_prs=$(gh pr list --head "$branch" --state open --json number --jq '.[].number')
-    if [ -n "$open_prs" ]; then
-      gh pr edit "$branch" --body "$body"
-    else
-      gh pr create --base main --head "$branch" \
-        --title "chore(deps): flake.lock を更新 ($lane)" --body "$body"
-    fi
-
-    # CI (.github/workflows/nix-build.yaml) が green になったら GitHub が squash merge する。
-    # 有効化済みの PR に再度掛けると gh がエラーを返すので、状態を見てから叩く。
-    auto_merge=$(gh pr view "$branch" --json autoMergeRequest --jq '.autoMergeRequest // "off"')
-    if [ "$auto_merge" = "off" ]; then
-      gh pr merge --auto --squash "$branch"
-    fi
-    ${jobHeartbeat} send --receipt "$heartbeat_receipt" || true
+    exec ${barkNotifyUnitFailure} \
+      bark-notify-smoke.service \
+      'mini-vm Bark rotation smoke' \
+      ${barkSmokeBody}
   '';
 
   # codex-openai-bridge が実際に起動した openai-api-server-via-codex の版を
@@ -678,44 +623,6 @@ let
     fi
     exit 0
   '';
-
-  # pve の受け口 (docs/pve-ssd-failure.md の「外部監視」) が入るまで timer を止めておく。
-  # 受け口が無いまま回すと、pve の状態と無関係に「応答なし」を 1 回鳴らして黙る。
-  pveWriteProbeReady = false;
-
-  # pve の root が書き込めるかを外から確かめる。2026-05 に root SSD が ext4 の
-  # emergency_ro に落ち、通知もログも pve 自身から出せないまま 2 か月半気づかなかった。
-  # pve 側の受け口が接続ごとに実際に書いて fsync し、成否を HTTP で返す。
-  # Why not SSH で touch: tag:server -> tag:proxmox の SSH ルールが要り、
-  # 「VM から能動的に SSH しない」(docs/tailnet.md) を崩す。IP はタグ間で全許可済み。
-  pveWriteProbe = pkgs.writeShellScript "pve-write-probe" ''
-    set -u
-    state=/var/lib/pve-write-probe
-
-    # 503 (書き込み不可) と接続失敗 (電源断・tailnet 離脱) は同じく異常として扱う。
-    # 2026-11-09 時点で pve は tailnet から 62 日消えていた。これも誰も気づいていなかった。
-    if ${pkgs.curl}/bin/curl -fsS -m 20 -o /dev/null http://pve:9180/ 2>"$state/last-error"; then
-      if [ -e "$state/notified" ]; then
-        echo "pve-write-probe: 回復した" >&2
-      fi
-      rm -f "$state/fail-count" "$state/notified" "$state/last-error"
-      exit 0
-    fi
-
-    count=0
-    [ -r "$state/fail-count" ] && count=$(${pkgs.coreutils}/bin/cat "$state/fail-count")
-    count=$((count + 1))
-    printf '%s\n' "$count" > "$state/fail-count"
-    echo "pve-write-probe: pve が書き込み不可、または応答なし ($count 回連続): $(${pkgs.coreutils}/bin/head -c 200 "$state/last-error")" >&2
-
-    # 1 回の取りこぼし (tailnet の経路切替など) では鳴らさない。鳴らすのは異常が
-    # 続いた最初の 1 回だけで、回復するまで 10 分ごとに鳴らし続けない。
-    if [ "$count" -ge 2 ] && [ ! -e "$state/notified" ]; then
-      touch "$state/notified"
-      exit 1
-    fi
-    exit 0
-  '';
 in
 {
   # Mac Mini (Intel) 上の Lima VM。
@@ -726,6 +633,9 @@ in
   # Finder 経由の iPhone バックアップ・画面共有・Tailscale だけを担う。
   # ホストは Intel なので x86_64 ゲストがネイティブで動く (vz ドライバ)。
   imports = [
+    ../../../ci/linux-runner/mini-runner.nix
+    ./runtime-secret-files.nix
+    ./host-heartbeat-secret-delivery.nix
     ./services/host-heartbeat.nix
     ./services/dotfiles-job-heartbeat.nix
     (modulesPath + "/profiles/qemu-guest.nix")
@@ -735,25 +645,47 @@ in
     ./services/codex-mcp-login.nix
   ];
 
+  # GitHub-hosted CI remains the default. This only provisions an inactive,
+  # sandboxed runner unit in a trusted generation so an outage does not require
+  # activating candidate code as root. A short-lived token and manual start are
+  # still required for every ephemeral job.
+  dotfiles.reviewedCiRunner = {
+    enable = true;
+    registrationTokenFile = "/run/dotfiles-ci-registration-token";
+  };
+
+  # Consumers receive only runtime paths. The host configuration owns the
+  # delivery backend so each migration from agenix to SOPS is one assignment,
+  # not a service-module rewrite.
+  dotfiles.runtimeSecretFiles = {
+    barkEnv = config.age.secrets.bark-env.path;
+    beszelEnv = config.age.secrets.beszel-env.path;
+    langfuseEnv = config.age.secrets.langfuse-env.path;
+    uptimeKumaEnv = config.age.secrets.uptime-kuma-env.path;
+  };
+
   # hub owns incident history and notifications; only host-local evidence is collected here.
   services.host-heartbeat = {
     enable = true;
     source = "mini-vm";
     endpoint = "https://hub-monitor.097969.xyz/uptime/heartbeat";
-    tokenFile = config.age.secrets.host-heartbeat-vm.path;
     localVmChecks = true;
     tunnelUnit = "cloudflared-tunnel-5b8ec787-4730-4b2b-87b8-e86acbd3954b.service";
   };
+  dotfiles.hostHeartbeatSecretDelivery = {
+    # SOPS current/next stay staged at distinct paths. A reviewed Nix change is
+    # the only promotion mechanism; the agenix credential remains the default
+    # rollback source until the live pilot is accepted.
+    selector = "agenix-rollback";
+    paths.agenix-rollback = config.age.secrets.host-heartbeat-vm.path;
+  };
 
-  # Apply only after hub registration and all three schedule definitions are initialized.
+  # 送るのは autoswitch だけ。lock 提案は GitHub Actions へ移り、mini-vm-lock-fast/slow の
+  # sender は 2026-11-24 に timer ごと撤去した (hub 側の schedule は 2026-11-25 に撤去済み)。
   services.dotfiles-job-heartbeat = {
     enable = true;
     endpoint = "https://hub-monitor.097969.xyz/heartbeat";
-    tokenFiles = {
-      mini-vm-autoswitch = config.age.secrets.job-heartbeat-autoswitch.path;
-      mini-vm-lock-fast = config.age.secrets.job-heartbeat-fast.path;
-      mini-vm-lock-slow = config.age.secrets.job-heartbeat-slow.path;
-    };
+    tokenFiles.mini-vm-autoswitch = config.age.secrets.job-heartbeat-autoswitch.path;
   };
 
   # Cloudflare MCP の OAuth を通知のタップで張り直す (ADR 0013)。Access アプリと DNS は
@@ -765,7 +697,7 @@ in
     accessTeamDomain = "https://gigun.cloudflareaccess.com";
     # tofu の cloudflare_zero_trust_access_application.mcp_login の aud。秘密ではない (全 JWT に載る)。
     # 指定しないと同じ team の他アプリ向け JWT も通る。
-    accessAud = "854d479bbe5dcb56a34d6263667146c0be4048c5ee33fb561916df1adbff093e";
+    accessAud = "854d479bbe5dcb56a34d6263667146c0be4048c5ee33fb561916df1adbff093e"; # gitleaks:allow -- public JWT audience, not a credential
     notifier = "${barkNotifyUnitFailure}";
   };
 
@@ -1304,6 +1236,23 @@ in
     };
   };
 
+  # SOPSへ移行する秘密はSSH host keyと分離した専用identityで復号する。
+  # sops-nixのgenerateKeyはsops.secretsが空だとactivation自体を生成しないため、
+  # pilot前にも使える専用identityはここで原子的に作る。将来sops.secretsを宣言した後は、
+  # sops-nixも同じpathを使い、既存fileを上書きしない。
+  # primary / backup YubiKeyも各暗号文のrecipientに入るため、このfileを失っても
+  # 新しいhost identityへrekeyできる。SSH host keyを暗黙の復号経路へ戻さない。
+  system.activationScripts.dotfiles-sops-host-identity = ''
+    ${ensureSopsHostIdentity}/bin/ensure-sops-host-identity ${lib.escapeShellArg sopsHostIdentityPath}
+  '';
+
+  sops.age = {
+    keyFile = sopsHostIdentityPath;
+    generateKey = true;
+    sshKeyPaths = [ ];
+  };
+  sops.gnupg.sshKeyPaths = [ ];
+
   # 秘密の宣言管理 (agenix)。暗号文は secrets/*.age として git に入っており、
   # このホストの SSH ホスト鍵で activation 時に復号される。受信者は secrets/secrets.nix。
   #
@@ -1359,6 +1308,29 @@ in
       mode = "0400";
     };
 
+    beszel-env = {
+      file = ../../../secrets/beszel-env.age;
+      owner = "beszel";
+      group = "beszel";
+      mode = "0400";
+    };
+
+    # The proposal unit validates the Compose file as the repository owner,
+    # while the startup unit runs as root and can read the same file.
+    langfuse-env = {
+      file = ../../../secrets/langfuse-env.age;
+      owner = username;
+      group = "users";
+      mode = "0400";
+    };
+
+    uptime-kuma-env = {
+      file = ../../../secrets/uptime-kuma-env.age;
+      owner = "root";
+      group = "root";
+      mode = "0400";
+    };
+
     # Keep regular-file leaves under the standard agenix directory; custom aliases
     # would conflict with the sender's O_NOFOLLOW check.
     job-heartbeat-autoswitch = {
@@ -1367,16 +1339,13 @@ in
       group = "root";
       mode = "0400";
     };
-    job-heartbeat-fast = {
-      file = ../../../secrets/job-heartbeat-fast.age;
-      owner = username;
-      group = "users";
-      mode = "0400";
-    };
-    job-heartbeat-slow = {
-      file = ../../../secrets/job-heartbeat-slow.age;
-      owner = username;
-      group = "users";
+
+    # Pilot移行まではrollback sourceとしてagenix側を維持する。consumer moduleは
+    # delivery backendを宣言せず、このhost構成がtokenFileを選ぶ。
+    host-heartbeat-vm = {
+      file = ../../../secrets/host-heartbeat-vm.age;
+      owner = "root";
+      group = "root";
       mode = "0400";
     };
 
@@ -1715,8 +1684,119 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
+      EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} codex-openai-bridge-refresh.service 'mini-vm codex-bridge 更新確認 失敗'";
+    };
+  };
+
+  # gigun marketplace (gigun-dev/claude-code) を mini-vm の Claude と Codex に届ける。
+  # Claude はこの host の作業コピーを directory source として読み (dotfiles.nix の
+  # linuxClaudeSettings)、Codex は Git source の snapshot を読む。どちらも
+  # Home Manager の activation では取得しない (オフラインの switch と外部取得の失敗を
+  # 分けるため、docs/mini-vm.md)。そのため誰も更新せず、push 済みの plugin が
+  # mini-vm に届かなかった (2026-11-12、REA が出てこない形で発覚)。
+  # Why not autoswitch に混ぜる: claude-code には CI ゲートが無く、失敗ドメインも別。
+  # Why not Claude を Git source + autoUpdate にする: 更新は対話セッション中にしか走らず、
+  # Codex 側は別に手当てが要る。1 つの timer で両方を更新して、結果を journal に残す。
+  systemd.services.gigun-marketplace-refresh = {
+    description = "gigun marketplace (claude-code) を Claude と Codex 向けに更新する";
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    unitConfig.OnFailure = [ "gigun-marketplace-refresh-notify-failure.service" ];
+
+    # codex plugin add は npm source (rea-agents など) を `npm pack` で取る。npm は engines.node を
+    # 満たす最新版を選ぶので、node は対話環境 (homeConfigurations mini-vm) と同じ pinned 版にする。
+    # 2026-11-12、pkgs.nodejs (24.21.0) のままでは rea-agents 6.9.0 の `^24.22.1` を満たさず、
+    # 6.7.0 (plugin manifest を持たない) が入って対話で入れた 6.9.0 を置き換えた。
+    path = [
+      pkgs.git
+      pkgs.jq
+      pkgs.coreutils
+      (import ../../runtime-security/pinned-linux.nix).node
+      llmAgents.codex
+    ];
+    environment = {
+      HOME = "/home/${username}";
+      SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      GIT_TERMINAL_PROMPT = "0";
+    };
+
+    # dotfiles-autoswitch と同じく、作業コピーが汚れていたら踏み潰さずに止めて通知する。
+    # 取得は public repo への HTTPS に固定し、host の対話 credential に依存させない。
+    script = ''
+      dir=/home/${username}/ghq/github.com/gigun-dev/claude-code
+      if [ -d "$dir/.git" ]; then
+        if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+          echo "claude-code の作業コピーが dirty。更新を中止する" >&2
+          git -C "$dir" status --short >&2
+          exit 1
+        fi
+        branch=$(git -C "$dir" symbolic-ref --short -q HEAD || true)
+        if [ "$branch" != main ]; then
+          echo "claude-code の作業コピーが main ではない ($branch)。更新を中止する" >&2
+          exit 1
+        fi
+        git -C "$dir" -c credential.helper= fetch --quiet --no-tags \
+          https://github.com/gigun-dev/claude-code.git main
+        git -C "$dir" merge --ff-only --quiet FETCH_HEAD
+        echo "claude-code: $(git -C "$dir" rev-parse --short HEAD)"
+      else
+        echo "claude-code の作業コピーが無い ($dir)。Claude 側の更新を飛ばす" >&2
+      fi
+
+      if [ -f "$HOME/.codex/config.toml" ]; then
+        codex plugin marketplace upgrade gigun
+        # upgrade は snapshot だけを更新する。入っている plugin は add し直して揃える。
+        codex plugin list --json \
+          | jq -r '.installed[] | select(.marketplaceName == "gigun") | .name' \
+          | while read -r plugin; do
+              codex plugin add "$plugin@gigun"
+            done
+      else
+        echo "$HOME/.codex/config.toml が無い。Codex 側の更新を飛ばす" >&2
+      fi
+    '';
+
+    serviceConfig = {
+      Type = "oneshot";
+      # 作業コピーと ~/.codex の所有者で走らせる (safe.directory 保護を踏まない)。
+      User = username;
+      TimeoutStartSec = "30min";
+    };
+  };
+
+  # autoswitch (04:00 + 最大 30 分) とは独立。新しい plugin 宣言を含む switch の後に
+  # 走るよう、それより後ろに置く。
+  systemd.timers.gigun-marketplace-refresh = {
+    description = "gigun-marketplace-refresh を毎日回す";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*-*-* 05:00:00 Asia/Tokyo";
+      RandomizedDelaySec = 600;
+      Persistent = true;
+    };
+  };
+
+  systemd.services.gigun-marketplace-refresh-notify-failure = {
+    description = "gigun-marketplace-refresh の失敗を Bark へ通知する";
+
+    serviceConfig = {
+      Type = "oneshot";
+      User = "root";
+      EnvironmentFile = "-${barkEnvironmentFile}";
+      ExecStart = "${barkNotifyUnitFailure} gigun-marketplace-refresh.service 'mini-vm gigun marketplace 更新 失敗'";
+    };
+  };
+
+  # Rotation時だけoperatorが起動する受入用unit。wantedBy/timerを持たず、通常運用では
+  # 発火しない。通知用unitと異なりEnvironmentFileを必須にし、欠落や長さ不正を成功扱いしない。
+  systemd.services.bark-notify-smoke = {
+    description = "Bark runtime secret と送信経路の手動smoke test";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "root";
+      EnvironmentFile = barkEnvironmentFile;
+      ExecStart = "${barkNotifySmoke}";
     };
   };
 
@@ -1732,7 +1812,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
+      EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} langfuse.service 'mini-vm Langfuse 起動失敗'";
     };
   };
@@ -1742,7 +1822,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
+      EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} langfuse-update-propose.service 'mini-vm Langfuse 更新確認 失敗'";
     };
   };
@@ -1769,8 +1849,9 @@ in
   # 何週間も届かないまま気づけない (cloudflare-os で実際に 106 コミット遅れた)。
   #
   # 自動化するのは**適用だけ**。`nix flake update` はここでは絶対にやらない —
-  # lock の更新はレビューを通す (手元で update → commit/push) 経路に閉じる。
-  # ここが破られると、無人機がレビュー無しで世界の変化を取り込むことになる。
+  # lock の更新は PR と CI を通る経路 (GitHub Actions の flake-lock-proposal.yaml、
+  # 手元の `nix run .#update`) に閉じる。ここが破られると、無人機が CI を通さずに
+  # 世界の変化を取り込むことになる。
   #
   # 却下案:
   #   - system.autoUpgrade → unit の pre/post 拡張は可能だが、共有 standalone home
@@ -1805,7 +1886,6 @@ in
     # (前者は status=127 で即死、後者は健全性ゲートが黙って落ちる)。
     path = with pkgs; [
       git
-      openssh # git pull が SSH remote を使う場合に要る
       nix
       nixos-rebuild # system 層の switch 本体
       systemd
@@ -1837,8 +1917,8 @@ in
 
         # git はリポジトリの所有者 (gigun) で叩く。2026-09-06 に実機で判明:
         # root で叩くと `detected dubious ownership` (safe.directory 保護) で
-        # 即死する。加えて pull の認証情報 (gh credential helper) は gigun の
-        # 設定にしか無いので、どのみち root では引けない。
+        # 即死する。public repo の取得と CI 判定は host の対話credentialに依存させず、
+        # HTTPS fetch と unauthenticated REST API に固定する。
         # DOTFILES_SKIP_AUTO_SWITCH: merge が踏む git/hooks/post-merge に switch させない
         # (フック側も /etc/NIXOS で止まるが、適用の経路をここ 1 本に保つため二重に塞ぐ)。
         as_user() { ${pkgs.sudo}/bin/sudo -u ${username} ${pkgs.coreutils}/bin/env DOTFILES_SKIP_AUTO_SWITCH=1 "$@"; }
@@ -1856,7 +1936,7 @@ in
         # 通る前の commit が直接入る。適用してよいのは CI が green と判定した commit だけ。
         # pull ではなく fetch → 判定 → その commit へ ff にして、判定した commit と
         # 適用する commit を同一にする (pull だと判定後に進んだ main を拾い得る)。
-        # pending (CI 実行中・未出現) は待つ。slow レーンの PR が merge された直後の定時実行で
+        # pending (CI 実行中・未出現) は待つ。lock 提案の PR が merge された直後の定時実行で
         # 1 日遅れと見送り通知が出るのを防ぐため。毎回 fetch し直して、待つ間に merge された
         # 新しい commit も拾う。red は待っても変わらないので即見送り。
         # 30 回 x 60 秒 = 最大 29 分待つ。TimeoutStartSec はその分を足してある。
@@ -1865,20 +1945,25 @@ in
         poll_rounds=$(printenv AUTOSWITCH_CI_POLL_ROUNDS || echo 30)
         round=0
         while :; do
-          as_user ${pkgs.git}/bin/git fetch --quiet
-          target=$(as_user ${pkgs.git}/bin/git rev-parse '@{upstream}')
-          # API が引けない (認証切れ・GitHub 障害) は見送りではなく失敗にする。黙って
-          # 見送り続けると、トークン失効で自動更新が止まったことに気づけない。
-          check_runs=$(as_user ${pkgs.gh}/bin/gh api "repos/${dotfilesRepo}/commits/$target/check-runs?per_page=100")
+          as_user ${pkgs.coreutils}/bin/env GIT_TERMINAL_PROMPT=0 \
+            ${pkgs.git}/bin/git -c credential.helper= fetch --quiet --no-tags \
+            https://github.com/${dotfilesRepo}.git main
+          target=$(as_user ${pkgs.git}/bin/git rev-parse FETCH_HEAD)
+          # public API が引けない (rate limit・GitHub 障害等) は見送りではなく失敗にする。
+          # host の gh OAuth tokenを使わないため、認証切れをautoswitch停止要因にしない。
+          check_runs=$(${pkgs.curl}/bin/curl -fsS --max-time 30 \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/${dotfilesRepo}/commits/$target/check-runs?per_page=100")
           # 判定: Actions の check run が 1 つでも success/skipped/neutral 以外で終わっていれば red、
-          # 未完了か required が未出現なら pending、どちらでもなければ green。
-          # skipped を green に数えるのは、nix を触らない commit で check/build が paths-filter に
-          # 飛ばされるため。その代わり changes job 自体の失敗 (→ check/build も skipped) は
-          # red として拾う (required の名前だけ見ると skipped が素通りする)。
+          # 未完了か required が未出現なら pending、どちらでもなければ green。ただしrequiredの
+          # gateはsuccessだけを許す。条件付きcheck/buildのskippedを集約するのはgate自身の責務で、
+          # gateのskippedをgreenにするとbranch protectionと同じ抜け道が再発する。
           verdict=$(printf '%s' "$check_runs" | ${pkgs.jq}/bin/jq -r --argjson required '${requiredChecksJson}' '
             [.check_runs[] | select(.app.slug == "github-actions")] as $runs
-            | ($runs | map(select(.status == "completed"
-                and (.conclusion | IN("success", "skipped", "neutral") | not))
+            | ($runs | map(select(. as $run | $run.status == "completed"
+                and (($run.conclusion | IN("success", "skipped", "neutral") | not)
+                  or (($required | index($run.name)) != null and $run.conclusion != "success")))
                 | "\(.name)=\(.conclusion)")) as $bad
             | (($runs | map(select(.status != "completed") | .name))
                 + ($required - ($runs | map(.name)))) as $pending
@@ -1894,6 +1979,24 @@ in
           echo "autoswitch: CI 実行中 ($target: $verdict)。$poll_interval 秒後に再確認 ($round/$poll_rounds)" >&2
           sleep "$poll_interval"
         done
+
+        # lock の停滞検知。bot は毎日 input ごとに PR を出して auto-merge するので、main の
+        # flake.lock は普段ほぼ毎日動く。止まる原因 (bot PR の CI red・App の鍵切れ・workflow
+        # の故障) を個別に見張らず、結果の「lock が動いていない」だけを見る。2026-11-26 〜
+        # 12-15 は bot PR が全部 red のまま 3 週間誰も気づかなかった (見送り通知は main の
+        # HEAD しか見ず、nix を触らない commit が green に見えていた)。
+        # 見送り・適用のどちらでも判定し、止まっている間は毎日鳴らす。
+        stale_days=$(printenv AUTOSWITCH_LOCK_STALE_DAYS || echo 5)
+        lock_epoch=$(as_user ${pkgs.git}/bin/git log -1 --format=%ct "$target" -- flake.lock)
+        if [ -n "$lock_epoch" ]; then
+          lock_age_days=$(( ($(${pkgs.coreutils}/bin/date +%s) - lock_epoch) / 86400 ))
+          if [ "$lock_age_days" -ge "$stale_days" ]; then
+            printf 'main の flake.lock が %s 日更新されていない。bot PR の CI を確認する\n' \
+              "$lock_age_days" > ${autoswitchLockStaleReason}
+            systemctl start --no-block dotfiles-autoswitch-notify-lock-stale.service || true
+          fi
+        fi
+
         if [ "$verdict" != green ]; then
           # 見送りは失敗ではない (OnFailure を鳴らさない)。翌日の timer が同じ判定をやり直す。
           reason="CI が green でない commit は適用しない: $target ($verdict)"
@@ -1970,7 +2073,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
+      EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} dotfiles-autoswitch.service 'mini-vm 自動更新 失敗'";
     };
   };
@@ -1983,159 +2086,19 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
+      EnvironmentFile = "-${barkEnvironmentFile}";
       ExecStart = "${barkNotifyUnitFailure} dotfiles-autoswitch.service 'mini-vm 自動更新 見送り' ${autoswitchSkipReason}";
     };
   };
 
-  # flake.lock の更新を提案する。**適用はしない** — PR を出して CI に通し、merge されたら
-  # 翌朝の dotfiles-autoswitch が普通の main の変更として拾う。
-  #
-  # 何を埋めるか: dotfiles-autoswitch は main を適用するだけなので、`nix flake update` を
-  # 誰も叩かない限り上流の新版 (codex 等) は永久に届かない。実測で lock の更新は 2〜4 週間
-  # 空いていた。ここは「更新を提案する側」を無人機に持たせて、判断 (merge) は CI と人に残す。
-  #
-  # 却下案:
-  #   - GitHub Actions の update-flake-lock + PAT → 既存 workflow は secrets ゼロ・token
-  #     read-only。そこへ書き込み可能な秘密を置くのは量ではなく質の変化。加えて ubuntu
-  #     runner でのビルドは、実際に適用される機械そのもので検証するのに劣る。
-  #   - mini-vm が main へ直接 commit/push → 共有 lock の生産者が無人機になり、M4 Pro が
-  #     「無人機が決めた lock」を pull する側に回る。
-  #   - dotfilesDir の作業コピーで直接 `nix flake update` → autoswitch が恒久停止する
-  #     (スクリプト側のコメント参照)。
-  #
-  # テンプレート unit にしたのは、fast/slow の差が「更新対象の input」と「発火間隔」だけで、
-  # 手順が完全に同じため。instance 名がそのままレーン名になる。
-  systemd.services."dotfiles-lock-propose@" = {
-    description = "flake.lock を更新・検証して PR を出す (%i レーン)";
-    wants = [ "network-online.target" ];
-    after = [
-      "network-online.target"
-      "tailscaled.service"
-    ];
-
-    unitConfig = {
-      ConditionPathExists = "${dotfilesDir}/flake.nix";
-      OnFailure = [ "dotfiles-lock-propose-notify-failure@%i.service" ];
-    };
-
-    # 対話 shell の PATH は継承されない。2026-09-06 に autoswitch で nixos-rebuild と
-    # getent の欠落を踏んでいるので、ここは実際に使うものを全部並べる。
-    path = with pkgs; [
-      git
-      openssh
-      nix
-      gh
-      coreutils
-      gnugrep
-      jq
-      curl
-      openssl
-      cacert
-      # git が内部で `env bash` を起動する (2026-09-06 に commit の段で
-      # `env: 'bash': No such file or directory` を踏んだ)。差分が無い日は
-      # commit まで到達しないので、実際に更新がある日まで表面化しなかった。
-      bash
-    ];
-
-    environment = {
-      # git の user.* と gh の認証情報は gigun の home にしか無い。
-      HOME = "/home/${username}";
-      SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-      NIX_SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-    };
-
-    serviceConfig = {
-      Type = "oneshot";
-      # root は要らない (ビルドと git 操作だけ)。リポジトリの所有者で走らせれば
-      # autoswitch が踏んだ safe.directory / libgit2 の所有者検証も起きない。
-      User = username;
-      # 使い捨て worktree の置き場。systemd が作って STATE_DIRECTORY で渡す。
-      StateDirectory = "dotfiles-lock-trial";
-      # 全 input 更新 (slow) は substituter が効かず素のビルドになることがある。
-      TimeoutStartSec = "90min";
-      ExecStart = "${dotfilesLockPropose} %i";
-    };
-  };
-
-  systemd.services."dotfiles-lock-propose-notify-failure@" = {
-    description = "dotfiles-lock-propose@%i の失敗を Bark へ通知する";
+  systemd.services.dotfiles-autoswitch-notify-lock-stale = {
+    description = "main の flake.lock の停滞を Bark へ通知する";
 
     serviceConfig = {
       Type = "oneshot";
       User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
-      ExecStart = "${barkNotifyUnitFailure} 'dotfiles-lock-propose@%i.service' 'mini-vm lock 更新 (%i) 失敗'";
-    };
-  };
-
-  # 発火は autoswitch (04:00 + 最大 30 分) より前に置く。同時刻に回すと switch 中の nix と
-  # 競合する上、その日に出した PR が翌日まで適用されない。propose → CI → merge を先に
-  # 済ませ、04:00 の autoswitch がその結果を拾う流れにする。
-  # 遅延を足しても 03:00 を越えない値にしてあるので、間隔を詰めるときはここを見ること。
-  #
-  # timer 名に `@` を入れていないのは、`foo@fast.timer` という実体ファイルが
-  # テンプレート `foo@.timer` の instance と紛らわしいため。対象は Unit= で明示する。
-  systemd.timers.dotfiles-lock-propose-fast = {
-    description = "AI ツールの lock 更新提案を毎日回す";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      Unit = "dotfiles-lock-propose@fast.service";
-      # sender / hub の UTC grid は前日 16:00。manager の timezone に依存させない。
-      OnCalendar = "*-*-* 01:00:00 Asia/Tokyo";
-      RandomizedDelaySec = 1800;
-      Persistent = true;
-    };
-  };
-
-  # 全 input はビルドが重く、壊れたときの原因切り分けも広い。日次で回すと fast の PR と
-  # 毎日衝突するので週次に留める (衝突した側は次回 origin/main から作り直されて解消する)。
-  systemd.timers.dotfiles-lock-propose-slow = {
-    description = "全 input の lock 更新提案を毎週回す";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      Unit = "dotfiles-lock-propose@slow.service";
-      # 日曜 02:00 JST は土曜 17:00 UTC。曜日も sender / hub と揃える。
-      OnCalendar = "Sun *-*-* 02:00:00 Asia/Tokyo";
-      RandomizedDelaySec = 1800;
-      Persistent = true;
-    };
-  };
-
-  systemd.services.pve-write-probe = {
-    description = "pve の root に書き込めるかを外から確かめる";
-    wants = [ "network-online.target" ];
-    after = [
-      "network-online.target"
-      "tailscaled.service"
-    ];
-    unitConfig.OnFailure = [ "pve-write-probe-notify-failure.service" ];
-    serviceConfig = {
-      Type = "oneshot";
-      DynamicUser = true;
-      # 連続失敗と通知済みを再起動後も覚えておく (VM の再起動で再度鳴らさない)。
-      StateDirectory = "pve-write-probe";
-      ExecStart = "${pveWriteProbe}";
-    };
-  };
-
-  systemd.timers.pve-write-probe = {
-    enable = pveWriteProbeReady;
-    description = "pve-write-probe を 10 分ごとに回す";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "5min";
-      OnUnitActiveSec = "10min";
-    };
-  };
-
-  systemd.services.pve-write-probe-notify-failure = {
-    description = "pve の書き込み不可・応答なしを Bark へ通知する";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
-      EnvironmentFile = "-/run/agenix/bark-env";
-      ExecStart = "${barkNotifyUnitFailure} pve-write-probe.service 'pve 書き込み不可 / 応答なし'";
+      EnvironmentFile = "-${barkEnvironmentFile}";
+      ExecStart = "${barkNotifyUnitFailure} dotfiles-autoswitch.service 'dotfiles lock 更新 停滞' ${autoswitchLockStaleReason}";
     };
   };
 
