@@ -450,11 +450,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794766401,
-        "narHash": "sha256-Ucnkzk4be96iyvxe4+uvZjgqx0t5RqX2Ik1jhtUpb5U=",
+        "lastModified": 1796475797,
+        "narHash": "sha256-aZFs4r8ngxMBvZZ3vyG6C3n3IT3/cTXcAdUpd8JMAMc=",
         "owner": "ryoppippi",
         "repo": "nix-secure-enclave-key",
-        "rev": "7f16b68e309c7e920cb034a6ce00eafd74cad504",
+        "rev": "701063564a877c0874251b45f6c3ad25264beeaa",
         "type": "github"
       },
       "original": {
