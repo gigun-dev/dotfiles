@@ -274,37 +274,43 @@
       "source": {
         "source": "github",
         "repo": "vercel-labs/agent-browser"
-      }
+      },
+      "autoUpdate": true
     },
     "better-auth-agent-skills": {
       "source": {
         "source": "github",
         "repo": "better-auth/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "cclens": {
       "source": {
         "source": "github",
         "repo": "lambdalisue/cclens"
-      }
+      },
+      "autoUpdate": true
     },
     "claude-plugins-official": {
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-official"
-      }
+      },
+      "autoUpdate": true
     },
     "cloudflare": {
       "source": {
         "source": "github",
         "repo": "cloudflare/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "cman": {
       "source": {
         "source": "github",
         "repo": "laiso/cman"
-      }
+      },
+      "autoUpdate": true
     },
     "gigun": {
       "source": {
@@ -316,49 +322,57 @@
       "source": {
         "source": "github",
         "repo": "gvzdv/claudish-to-english"
-      }
+      },
+      "autoUpdate": true
     },
     "kuu-marketplace": {
       "source": {
         "source": "github",
         "repo": "fumiya-kume/claude-code"
-      }
+      },
+      "autoUpdate": true
     },
     "openai-codex": {
       "source": {
         "source": "github",
         "repo": "openai/codex-plugin-cc"
-      }
+      },
+      "autoUpdate": true
     },
     "skills": {
       "source": {
         "source": "github",
         "repo": "humanlayer/skills"
-      }
+      },
+      "autoUpdate": true
     },
     "supabase-agent-skills": {
       "source": {
         "source": "github",
         "repo": "supabase/agent-skills"
-      }
+      },
+      "autoUpdate": true
     },
     "rorkai": {
       "source": {
         "source": "github",
         "repo": "rorkai/app-store-connect-cli-skills"
-      }
+      },
+      "autoUpdate": true
     },
     "claude-community": {
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-community"
-      }
+      },
+      "autoUpdate": true
     },
     "hono": {
       "source": {
         "source": "github",
         "repo": "honojs/skills"
-      }
+      },
+      "autoUpdate": true
     }
   },
   "language": "Japanese",
