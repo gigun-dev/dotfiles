@@ -33,7 +33,11 @@ stdenv.mkDerivation (finalAttrs: {
   # AC_CHECK_LIB(http_open_hdrs) が見ている)。
   # configure.ac を直して autoreconf する案はボツ: 新しい autoconf が -std=gnu23 を選び、
   # common/libpatricia の `void (*func)()` が C23 では引数ゼロ扱いになってコンパイルできない。
-  # 同梱の configure (gnu11) をそのまま使う。
+  # 同梱の configure は既定が C11 以上のコンパイラに -std を付けないので、gcc 15 (Linux) では
+  # 既定の gnu23 になり同じ箇所で落ちる (2026-12-09 〜)。clang (darwin) は既定が gnu17。
+  # どちらでも同じ規格でビルドするよう明示する。
+  env.NIX_CFLAGS_COMPILE = "-std=gnu17";
+
   postPatch = ''
     substituteInPlace configure \
       --replace-fail 'wandio_create("https://broker.bgpstream.caida.org/v2/meta/projects")' 'NULL' \
