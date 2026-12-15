@@ -75,8 +75,17 @@ let
   homebrewFailures =
     let
       darwin = inputs.self.darwinConfigurations;
-      pro = darwin.gigun-aarch64-darwin.config;
-      maintenance = darwin.gigun-aarch64-darwin-runtime-maintenance.config;
+      # activation 全文は home-manager の生成物まで辿り、agent-skills-nix の IFD
+      # (aarch64-darwin の runCommand を評価中に読む) に当たって Linux の CI で落ちる
+      # (2026-11-26 〜 12-15 に main と lock の bot PR が全部 red)。見たいのは nix-darwin 側の
+      # activation なので HM の利用者を外して評価する。
+      withoutHome =
+        c:
+        (c.extendModules {
+          modules = [ { home-manager.users = lib.mkForce { }; } ];
+        }).config;
+      pro = withoutHome darwin.gigun-aarch64-darwin;
+      maintenance = withoutHome darwin.gigun-aarch64-darwin-runtime-maintenance;
       bundleOf = c: c.system.build.brewBundle;
       # 文字列が store path の context を持つと hasInfix (builtins.match) が受け付けない。
       has =
