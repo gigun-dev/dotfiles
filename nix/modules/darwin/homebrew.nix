@@ -5,19 +5,79 @@
   ...
 }:
 let
-  isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
+  cfg = config.homebrew;
+  inherit (cfg) onActivation;
+  brew = "${cfg.prefix}/bin/brew";
+  # nix-darwin の activation と同じ derivation (同じ名前と中身) なので、宣言との食い違いは起きない。
+  brewfile = pkgs.writeText "Brewfile" cfg.brewfile;
+
+  # nix-darwin の activation は root から `sudo --user` で brew bundle を動かす。sudo 1.9.17 の
+  # use_pty で activation は新しい pty に載り、sudo の timestamp は tty ごとなので、cask の
+  # installer が呼ぶ sudo は switch で通した認証を使えず、端末の無い所で聞き直す。
+  # switch app がこれを activation の後に利用者として、認証済みの端末で動かす
+  # (ryoppippi/dotfiles の nix/modules/darwin/system.nix と同じ形)。
+  brewBundle = pkgs.writeShellApplication {
+    name = "brew-bundle";
+    text =
+      if config.dotfiles.homebrew.bundleAfterSwitch then
+        ''
+          export PATH=${cfg.prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH
+          ${lib.optionalString (!onActivation.autoUpdate) "export HOMEBREW_NO_AUTO_UPDATE=1"}
+          ${lib.concatLines (
+            lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") onActivation.extraEnv
+          )}
+          # nix-darwin の activation と同じく、brew の無い機械 (bootstrap 前) では飛ばすだけにする。
+          if [ ! -x ${brew} ]; then
+            echo "error: Homebrew が無い (${brew})。brew bundle を飛ばす。" >&2
+            exit 0
+          fi
+          brew bundle --file=${brewfile} ${
+            lib.escapeShellArgs (
+              lib.optional (!onActivation.upgrade) "--no-upgrade"
+              ++ lib.optional (onActivation.cleanup == "uninstall") "--force-cleanup"
+              ++ lib.optionals (onActivation.cleanup == "zap") [
+                "--zap"
+                "--force-cleanup"
+              ]
+              ++ onActivation.extraFlags
+            )
+          }
+        ''
+      else
+        ''
+          echo "brew-bundle: この世代は Homebrew を扱わない。" >&2
+        '';
+  };
 in
 {
-  homebrew = {
+  options.dotfiles.homebrew.bundleAfterSwitch = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = "switch app が activation の後に system の brew-bundle で Homebrew を揃えるか。";
+  };
+
+  config.system = {
+    build = { inherit brewBundle brewfile; };
+    systemBuilderCommands = ''
+      ln -s ${lib.getExe brewBundle} $out/brew-bundle
+    '';
+    # root の activation から brew bundle を外す。理由は brewBundle の上。nix-darwin の
+    # homebrew activation は brew bundle だけなので、root 側に残す準備は無い
+    # (ryoppippi は nix-homebrew の setup-homebrew を残すが、ここは nix-homebrew を使わない)。
+    # nix-darwin 内部の option 名に依存するので、lock を上げたら developer check
+    # (homebrew-user-bundle) が通ることを確かめる。
+    activationScripts.homebrew.text = lib.mkForce "";
+  };
+
+  config.homebrew = {
     enable = true;
     onActivation.cleanup = "uninstall";
+    # Why not brew-nix (ryoppippi): azooKey は /Library/Input Methods へ入れる署名済み pkg で、
+    # nix store から配る形にできない。
 
     taps = [
       "fayazara/tap" # screendrop の cask
       "k1LoW/tap"
-      "manaflow-ai/cmux"
-    ]
-    ++ lib.optionals isAarch64 [
       "rudrankriyam/tap"
     ];
 
@@ -26,8 +86,6 @@ in
       "cloudflared"
       "k1LoW/tap/mo"
       "tailscale"
-    ]
-    ++ lib.optionals isAarch64 [
       "rudrankriyam/tap/afm"
     ];
 
@@ -37,18 +95,19 @@ in
       "azookey"
       "claude"
       "claude-devtools" # Claude Code のセッション transcript を可視化する Electron アプリ。実体は GUI なので nix ではなく cask
-      "cmux"
-    ]
-    ++ lib.optionals isAarch64 [
       "1password"
       "1password-cli" # 公式の macOS 配布経路。Nix の CLI は unfree。
-    ]
-    ++ lib.optionals (!isAarch64) [
-      "codex" # Intel Mac のみ brew cask (Rust build 回避)。aarch64 + Linux は packages.nix で nix install
-    ]
-    ++ [
+      # 直販版 (auto_updates true)。手で入れた ~/Applications/DaisyDisk.app を --adopt で
+      # 取り込むため、置き場所は screendrop と同じ理由で ~/Applications に揃える。
+      {
+        name = "daisydisk";
+        args = {
+          appdir = "/Users/${config.system.primaryUser}/Applications";
+        };
+      }
       "discord"
       "drawio" # GUI + headless export CLI (drawio -x ...) を同梱。CLI 目的でも実体は desktop app のため cask
+      "etcher" # OS イメージを USB へ書き込む (balenaEtcher)。cask 名は旧 balenaetcher から改名済み
       "figma"
       "fiji" # ImageJ ディストリ (Fiji Is Just ImageJ)。ARM ネイティブ。素の imagej cask は Gatekeeper 不通過で deprecated のため不採用
       "fork"

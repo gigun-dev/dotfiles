@@ -62,9 +62,8 @@
       # Git
       gh
       ghq
-      # git worktree。`git wt` の cd 連携は zsh/.zshrc、削除は trash 経由 (programs/git)
+      # git worktree。`git wt` の cd 連携は zsh/.zshrc、削除はゴミ箱経由 (programs/git)
       git-wt
-      trash-cli
       # PR を git-wt の worktree で開く (ryoppippi/dotfiles より移植)
       (callPackage ../../packages/git-wtpr { })
 
@@ -92,6 +91,11 @@
       # hf CLI。ライブラリの derivation だが bin/hf は wrap 済みで、home.packages は
       # bin を拾うだけなので依存が profile の Python に漏れない。
       python3Packages.huggingface-hub
+      # 研究: BGP の MRT データ。bgpdump は研究室の手順書 (RIPE RIS を `bgpdump -m`) 用、
+      # libbgpstream (bgpreader) は今後の主力。後者は nixpkgs に無いので自作。リリースが数年に 1 回なので
+      # nixpkgs への upstream (AI 開示・maintainer 登録・テスト追加が要る) はせず、版は手で上げる。
+      bgpdump
+      (callPackage ../../packages/libbgpstream { })
 
       # DB client (server は都度 Docker / nix shell で起動)
       mariadb.client # mysql CLI (Oracle MySQL 互換)
@@ -102,7 +106,6 @@
       litecli
     ]
     ++ lib.optionals (pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64) [
-      (callPackage ../../packages/ghidra-rea { })
       # setup は Apple Silicon 上の FairPlay enrollment を使う。
       (callPackage ../../packages/unfairplay { })
       (callPackage ../../packages/ipatool-security-key { })
@@ -110,6 +113,8 @@
       # 暗号文には別途YubiKey recipientも残す (ADR 0018)。
       age-plugin-se
     ]
+    # ゴミ箱の CLI。macOS は標準の /usr/bin/trash があるので Linux だけ入れる (programs/git の wt.remover)。
+    ++ lib.optional (!pkgs.stdenv.hostPlatform.isDarwin) trash-cli
     ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
       # iOS / Swift 開発 — darwin 限定
       ipatool # App Store の iPhone / iPad 用 IPA 取得。認証は実行時に行う。
@@ -127,14 +132,10 @@
       yubikey-manager # ykman: Yubico 公式 CLI。型番確認・OTP 無効化・OATH (TOTP)・PIV の設定
       age-plugin-yubikey # age / sops の受信者に YubiKey (PIV) を使う。docs/security.md
     ]
-    ++ lib.optionals (!(pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isx86_64)) [
-      llmAgents.codex # Intel Mac のみ brew cask (Rust build 回避)、それ以外は nix
-      # agy (Google Antigravity CLI)。公式バイナリを $out/bin/agy に置くだけでソースビルド無し。
-      # 同じ条件だが理由は別: llm-agents が x86_64-darwin を未収録のため Intel Mac Mini では入らない
-      # (上流 Google には darwin-x64 バイナリが存在するので、必要になったら llm-agents へ PR)
-      llmAgents.antigravity-cli
-    ]
     ++ [
+      llmAgents.codex
+      # agy (Google Antigravity CLI)。公式バイナリを $out/bin/agy に置くだけでソースビルド無し。
+      llmAgents.antigravity-cli
 
       # Font
       nerd-fonts.jetbrains-mono

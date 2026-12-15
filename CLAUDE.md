@@ -14,7 +14,7 @@ nix run .#update-ai-tools      # 同上。AI ツールの input だけ
 
 **重要**: Git flake は未追跡の新規ファイルを含めないため、`nix run .#switch` の前に必要な新規ファイルだけ `git add <path>` すること。switch 用に stage したものが commit に混ざらないよう、エージェントは commit 前に `git diff --cached --stat` で確認する。
 
-**`flake.lock` は main から pull で受け取る**: lock の主な生産者は mini-vm で、定期的に PR で提案し、実機ビルドと required CI を通して自動 merge する。手元は `git pull` するだけでよく、`git/hooks` の post-merge / post-rewrite / post-checkout が flake.nix・flake.lock・nix/ の変化を見て `nix run .#switch` まで走らせる（main の主 checkout でのみ。linked worktree・feature branch・NixOS では何もしない）。手元で lock を更新するときは `nix run .#update` / `update-ai-tools` を使う。pull → update → switch の後に lock をその場で commit するので dirty な lock は残らない。push は手で行う。mini-vm の `dotfiles-autoswitch` は main の HEAD の CI が green のときだけ適用する（red / 未完了は見送って通知）。設計は `docs/adr/0011-push-without-a-local-gate-and-apply-only-green-commits.md`、現在の運用は `docs/mini-vm.md`、残課題は `todo.txt` を参照。
+**`flake.lock` は main から pull で受け取る**: lock の更新は GitHub Actions（`.github/workflows/flake-lock-proposal.yaml`、ubuntu-latest）が GitHub App 名義の PR で提案し、mini-vm 構成のビルドと required CI を通して自動 merge する。AI ツール（llm-agents・claude-code-overlay・cclens）は毎日最新へまとめて 1 PR、それ以外の root input は毎日 input ごとに 1 PR で、3 日以上前の commit に固定する。main が進むと残りの bot PR は main から作り直される。mini-vm の旧 timer（`dotfiles-lock-propose@fast` / `@slow`）は撤去済み。手元は `git pull` するだけでよく、`git/hooks` の post-merge / post-rewrite / post-checkout が flake.nix・flake.lock・nix/ の変化を見て `nix run .#switch` まで走らせる（main の主 checkout でのみ。linked worktree・feature branch・NixOS では何もしない）。手元で lock を更新するときは `nix run .#update` / `update-ai-tools` を使う。pull → update → switch の後に lock をその場で commit するので dirty な lock は残らない。push は手で行う。mini-vm の `dotfiles-autoswitch` は main の HEAD の CI が green のときだけ適用する（red / 未完了は見送って通知）。設計は `docs/adr/0011-push-without-a-local-gate-and-apply-only-green-commits.md`、現在の運用は `docs/mini-vm.md`、残課題は `todo.txt` を参照。
 
 **iTerm2 初回 bootstrap 順序**: `LoadPrefsFromCustomFolder` / `PrefsCustomFolder` は nix 側 (`system.defaults.CustomUserPreferences."com.googlecode.iterm2"`) で system plist に宣言する設計のため、**iTerm2 を起動する前に最初の `nix run .#switch` を完了させる**こと。先に iTerm2 を立ち上げると bootstrap meta key が無く、repo 内 plist が source of truth として読まれない（system plist に書かれた古い設定が継続使用される）。
 
@@ -27,23 +27,22 @@ nix run .#update-ai-tools      # 同上。AI ツールの input だけ
 | マシン | アーキテクチャ | 管理 |
 |--------|-------------|-----|
 | MacBook Pro (M4 Pro) | aarch64-darwin | 標準 nix (nix-darwin + home-manager) |
-| Mac Mini (Intel) — macOS | x86_64-darwin | **nix 管理を凍結**（下記参照）。Finder 経由の iPhone バックアップ・画面共有・Xcode 26.3 用 |
+| Mac Mini (Intel) — macOS | x86_64 (Nix 構成なし) | **Ansible**（`ansible/mini-macos`、下記参照）。Finder 経由の iPhone バックアップ・画面共有・Xcode 26.3 用 |
 | Mac Mini (Intel) — Lima ゲスト | x86_64-linux | `nixosConfigurations.mini-vm` + home-manager standalone。24/365 のエージェント基盤 |
 | Windows 11 機 | x86_64-windows | `windows/setup.ps1` (winget configure で DSC YAML 適用)、WSL2 内で home-manager standalone |
 
-`darwinConfigurations` はアーキテクチャ別に生成し、`nix run .#switch` が perSystem で自動選択する。Windows は `windows/setup.ps1` を管理者権限の PowerShell で実行して適用する。
+`darwinConfigurations` は `${username}-${system}` をキーに生成し、`nix run .#switch` が perSystem で自動選択する。今は aarch64-darwin (Pro) だけ。Windows は `windows/setup.ps1` を管理者権限の PowerShell で実行して適用する。
 
 ### Mac Mini (Intel) の macOS を nix 管理から外した理由
 
 nixpkgs 26.11 が x86_64-darwin を drop したため。26.05 固定での延命は nixpkgs / home-manager / nix-darwin の 3 つを固定する必要がある上、llm-agents が x86_64-darwin 非対応で AI ツールは結局入らない。2026年末で切れる延命に複雑度を払わない判断。
 
-macOS 側は generation 26 を移行中の依存として残し、[Ansible で対象別に管理を引き継ぐ](docs/mini-ansible.md)。
-`ansible/mini-macos` は初期準備段階で、実機移管済みではない。Pro / mini-vm の Nix は継続する。Xcode 26.3 + iOS 26.2 SDK は動くので iOS ビルドには使える（26.4 以降は Tahoe 必須なのでここが上限）。
+flake から x86_64-darwin の構成は消した。mini の macOS の正本は [Ansible](docs/mini-ansible.md) で、実機に残る凍結 generation 27 は Nix 撤去までの移行中の依存。Apple Silicon の mini に替える日は、新しい aarch64-darwin ホストとして足す（switch のキーが Pro と衝突するので選び方も見直す）。Pro / mini-vm の Nix は継続する。Xcode 26.3 + iOS 26.2 SDK は動くので iOS ビルドには使える（26.4 以降は Tahoe 必須なのでここが上限）。
 
-**手で当てたものの現在地**（凍結ホストに在るものはこの一覧から辿る。増やしたらここに足す）:
+**mini 固有の導入物の現在地**（所有者の全体は [docs/mini-ansible.md](docs/mini-ansible.md) の表。増やしたらここにも足す）:
 
-- **Lima / Tailscale** — brew で手で導入（tailscale は brews に宣言あり・lima は無し [検査: nix/modules/darwin/homebrew.nix]。宣言は M チップ化した日に効く予約で、凍結中の mini には届かない。手順は「Mac Mini / Lima VM 規約」節）
-- **network-watchdog（番人）** — `./bootstrap.sh --net-watchdog` で user agent として導入（`~/Library/LaunchAgents/dev.gigun.net-watchdog.plist`、ログ `~/Library/Logs/net-watchdog/`）。nix 側 `network-watchdog.nix`（system daemon / `/var/log/net-watchdog`）とは意図的な二本立て — nix 側は M チップ化した日に `alwaysOn` でそのまま効くので消さない。user agent の弱点は **OS 起動〜自動ログインの数十秒だけ**（[実測 2026-09-04 mini を `sudo shutdown -r now` で再起動] 自動ログインが効き（autoLoginUser=gigun / FileVault Off）、`launchctl` を叩き直さずに `RunAtLoad` で番人が起動、`StartInterval` も 30 秒間隔で正常に回復した。ネットワーク復帰 23 秒 / ssh はその 3 秒後）。⚠️ この窓を消したいならを消すには sudo 1 回: `sudo bash nix/modules/darwin/net-watchdog-system-install.sh`（ログは `/var/log/net-watchdog` へ移る。旧ログは残置）
+- **Lima / Tailscale** — brew で導入済み。Ansible の `homebrew` target が formula の存在を宣言する（更新は `update.yml` で明示。Pro の `nix/modules/darwin/homebrew.nix` は mini に届かない。手順は「Mac Mini / Lima VM 規約」節）
+- **network-watchdog（番人）** — Ansible の `net_watchdog` target が user agent として持つ（`~/Library/LaunchAgents/dev.gigun.net-watchdog.plist`、ログ `~/Library/Logs/net-watchdog/`。導入時は `bootstrap.sh --net-watchdog` だったが、writer を一つにするため撤去した）。nix 側 `network-watchdog.nix`（system daemon / `/var/log/net-watchdog`）は `alwaysOn` の darwin ホスト用で、今はどの機械にも当たっていない。user agent の弱点は **OS 起動〜自動ログインの数十秒だけ**（[実測 2026-09-04 mini を `sudo shutdown -r now` で再起動] 自動ログインが効き（autoLoginUser=gigun / FileVault Off）、`launchctl` を叩き直さずに `RunAtLoad` で番人が起動、`StartInterval` も 30 秒間隔で正常に回復した。ネットワーク復帰 23 秒 / ssh はその 3 秒後）。⚠️ この窓を消すには sudo 1 回: `sudo bash nix/modules/darwin/net-watchdog-system-install.sh`（ログは `/var/log/net-watchdog` へ移る。旧ログは残置）
 
 ## ディレクトリ構造
 
@@ -67,8 +66,15 @@ docs/                          # 現行運用・ADR
 - **cleanup = "uninstall"**: 宣言外のアプリをアンインストールする。zap stanza による追加削除は行わない。使う GUI アプリは必ず casks に宣言する
 - **ensure_installed パターン**: ツールが未インストールなら静かにスキップ
 - **公式 pkg しか無いものは activation で入れる**: brew にも nixpkgs にも無い署名済み pkg (apple/container) は `fetchurl` で hash 固定し、activation で冪等に `installer` を叩く。手作業で入れると新規 Mac のセットアップが再現できなくなる
-- **`~/.local/bin` は例外レーン**: PATH 末尾に追加（nix/brew が常に優先）。self-update 前提のツールなど宣言管理できないものだけ許容する。nixpkgs にない Python CLI は `uv/tools.txt` に宣言し、`uv/sync-tools.sh`（home.activation と bootstrap.sh が呼ぶ）が未導入分だけ入れる。更新は Pro の週次 launchd agent（`uv-tool-upgrade`、`sync-tools.sh --upgrade`、失敗は Bark）、宣言外は警告のみ
+- **`~/.local/bin` は例外レーン**: PATH 末尾に追加（nix/brew が常に優先）。self-update 前提のツールなど宣言管理できないものだけ許容する。nixpkgs にない Python CLI は `uv/tools.txt` に宣言し、`uv/sync-tools.sh`（home.activation と bootstrap.sh が呼ぶ）が未導入分だけ入れる。更新は Pro の launchd agent（`uv-tool-upgrade`、`sync-tools.sh --upgrade`。AC 電源で毎時試し、成功から 7 日休む。成功が 14 日途絶えたら Bark）、宣言外は警告のみ
 - **Python は uv に一本化**: 再現が要るものは uv プロジェクト（pyproject.toml + uv.lock + .python-version を commit）、使い捨ては素の `python3` か PEP 723 スクリプト。グローバル pip・pyenv・nix devShell での依存管理はしない。詳細は `docs/python.md`
+
+## スクリプトの言語
+
+- **Nushell** — 新しいスクリプトの既定。Nix から配るものは `writeNu` (flake app) か `pkgs.writers.writeNu` で書き、ビルド時に構文を検査させる。
+- **Python (uv)** — ライブラリが要るとき（`docs/python.md`）。
+- **Bash** — 環境がこちらのものでない所: Nix の build phase、bootstrap.sh、git hooks、bash で動く前提の launchd / systemd unit。nix-darwin / NixOS の module が system 出力へ置くスクリプト（`brew-bundle` など）もこちらに数える（ryoppippi の brewBundle と同じ）。
+- **zsh** — 対話用の設定（`zsh/`）だけ。新しいスクリプトには使わない。
 
 ## Code Review Rules
 
@@ -126,7 +132,7 @@ macOS 26.4 (Tahoe) と zsh 5.9 の組み合わせで、`$(...)` や widget が�
 
 Mac Mini (Intel) のエージェント基盤は macOS 上の Lima ゲスト (NixOS) に置く。ホストが Intel なので x86_64 ゲストが vz ドライバでネイティブに動く（変換なし）。
 
-- **Lima は brew で入れる**: macOS 側の nix 管理を凍結しているため nixpkgs からは入れられない。Tailscale と同じ扱い
+- **Lima は brew で入れる**: mini の macOS は Nix の構成を持たないため nixpkgs からは入れられない。Tailscale と同じ扱い
 - **VM 作成時に home パスを揃える**: 既定では `/home/<user>.guest` になる。WSL と同じ `homeConfigurations.gigun-x86_64-linux` を使い回すため `/home/gigun` に合わせる
 
   ```bash

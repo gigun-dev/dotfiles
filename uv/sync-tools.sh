@@ -2,7 +2,7 @@
 # =============================================================================
 # uv/tools.txt に宣言した uv tool のうち、未導入のものだけを入れる。
 # home.activation (nix/modules/home/dotfiles.nix) と bootstrap.sh の両方から呼ぶ。
-# --upgrade では入っている tool を更新する (Darwin の週次 launchd agent が呼ぶ)。
+# --upgrade では入っている tool を更新する (Darwin の maintenance.nix の uv-tool-upgrade が呼ぶ)。
 # 何を止めるか: ~/.local/bin の uv tool 群が手で入れた記憶にしか無く、新しい機械で
 # 再現できないこと。
 #
@@ -10,7 +10,7 @@
 #   - uv が無ければ黙って終わる (ensure_installed パターン)。
 #   - 全部入っていればネットワークに触らない (uv tool list はローカルの receipt を読むだけ)。
 #   - install の経路では入っているものを更新しない。版は浮動で、更新は --upgrade の経路
-#     (週次の launchd agent) に分ける。activation をオフラインで軽く保つため。
+#     (uv-tool-upgrade) に分ける。activation をオフラインで軽く保つため。
 #   - --upgrade はローカルパス・URL・git・editable で入った tool を飛ばす。uv tool upgrade は
 #     receipt の場所から入れ直すので版が上がらず、元のファイルが消えると毎週失敗する
 #     (plamo-translate を一時ディレクトリの wheel から入れている間がそれ。todo 0133)。

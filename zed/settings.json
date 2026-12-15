@@ -31,7 +31,7 @@
     "dock": "left"
   },
   "icon_theme": "Catppuccin Latte",
-  "theme": "One Dark",
+  "theme": "One Light",
   "buffer_font_family": "JetBrainsMono Nerd Font",
   "tab_size": 2,
   "hard_tabs": true,

@@ -64,8 +64,8 @@
     # Secure Enclave の中に SSH 鍵を作り、それを Git のコミット署名鍵として使う。
     # 秘密鍵はチップから一切出ない (~/.ssh/id_enclave_key はスタブで、実体は
     # Secure Enclave 内)。upstream の `systems` が aarch64-darwin のみなので
-    # 事実上 M4 Pro 専用。Intel Mac / Linux (mini-vm, WSL) には homeManagerModules
-    # を足さない (flake.nix の mkDarwinSystem 参照)。
+    # darwin 構成 (mkDarwinSystem) だけが homeManagerModules を足し、Linux
+    # (mini-vm, WSL) の homeConfigurations には足さない。
     # follows を付けてよい理由: llm-agents / cclens と違いこちらは中身が Nushell
     # スクリプト (package.nix 参照) でビルドが軽く、専用キャッシュに当たるかを
     # 気にする必要が無い。follows してもソースビルドのコストが無視できる。
@@ -94,9 +94,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # gigun-dev/claude-code の flake。marketplace から入らない agy に、外部 npm plugin
-    # (REA) を包んだ agy 版を渡す (claude-code の ADR 0005)。版とハッシュは
-    # claude-code 側の marketplace の固定と同じコミットで動き、ここは rev を進めるだけ。
     # skill だけのものを plugin で包まず 3 ホストへ配る (nix/modules/home/agent-skills.nix)。
     agent-skills = {
       url = "github:Kyure-A/agent-skills-nix";
@@ -146,6 +143,10 @@
       flake = false;
     };
 
+    # gigun-dev/claude-code の flake。marketplace の一覧 (nix/gigun-plugins.nix) と、版を固定して
+    # 1 回だけビルドした外部 plugin (overlay の external-plugins。claude-code の ADR 0007) を渡す。
+    # 置き場所は nix/modules/home/agent-plugins.nix。版とハッシュは claude-code 側で動き、
+    # ここは rev を進めるだけ。
     gigun-plugins = {
       url = "github:gigun-dev/claude-code";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -178,7 +179,6 @@
     inputs.flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
         "aarch64-darwin"
-        "x86_64-darwin"
         "x86_64-linux"
         "aarch64-linux"
       ];
@@ -196,58 +196,25 @@
         let
           username = "gigun";
 
-          # mkApp helper (mozumasu pattern)
-          mkApp = name: script: {
+          # flake app は Nushell で書き、ビルド時に nu-check を当てる (ryoppippi/dotfiles の
+          # nix/flake/writers.nix と同じ)。構文の誤りはビルドで落ちる。switch-routing check が
+          # switch app そのものをビルドして動かすので、`nix flake check` でも落ちる
+          # (a9b4f08 の bash の誤りは、CI が darwin の app をビルドしないので
+          # `nix run .#switch` で初めて出た)。外部コマンド名の誤りまでは nu-check も見ない。
+          # makeScriptWriter は check を `<check> $out` の形で呼ぶので、対象は引数で届く。
+          # `--debug` を付けないと nu-check は false を出すだけで 0 で終わる。
+          # `--no-config-file` は writeNu が shebang に入れるので、対話用の設定は読まない。
+          nu = pkgs.lib.getExe pkgs.nushell;
+          nuCheck = pkgs.writeShellScript "nu-check" ''
+            exec ${nu} --no-config-file --commands "nu-check --debug '$1'"
+          '';
+          writeNu = name: body: pkgs.writers.writeNu name { check = nuCheck; } body;
+          # 引数をそのまま渡す app は `def --wrapped main [...args: string]` で受ける。
+          # 素の `...args` だと未知のフラグを main のフラグとして解釈して落ちる。
+          mkApp = name: body: {
             type = "app";
-            program = "${
-              pkgs.writeShellApplication {
-                inherit name;
-                text = script;
-              }
-            }/bin/${name}";
+            program = toString (writeNu name body);
           };
-
-          # onActivation.cleanup = "uninstall" は、適用する Brewfile に無い cask / formula / tap を
-          # switch の最中に黙って消す。何が消えるかを事前に見えるようにするため、
-          # これから適用する Brewfile に `brew bundle cleanup` (dry-run) を当て、空でなければ
-          # 一覧を出して止める。続行するなら DOTFILES_ALLOW_BREW_CLEANUP=1。
-          # 置き場所を switch app にした理由: darwin-rebuild の activation 内は sudo 下で
-          # 対話もできず、止めても switch が部分適用されるだけ。update 系も apply_switch を
-          # 通るので 1 箇所で全経路を守れる。brew の無い経路 (Linux / mini-vm / WSL) は
-          # 別の applySwitch 分岐なので何もしない。brew 自体が無い darwin も素通り。
-          # Brewfile の `trusted: true` は install 時にしか trust store へ反映されず、
-          # cleanup 単体は未 trust の tap で落ちる。本物の trust store は触らず、
-          # 一時の XDG_CONFIG_HOME へ写して同じ trust を当てた上で判定する。
-          brewCleanupGuard =
-            let
-              brewfile =
-                pkgs.writeText "Brewfile"
-                  inputs.self.darwinConfigurations."${username}-${system}".config.homebrew.brewfile;
-            in
-            ''
-              brew_cleanup_guard() {
-                local brew_bin="" tmp out
-                for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-                  if [ -x "$b" ]; then brew_bin="$b"; break; fi
-                done
-                [ -n "$brew_bin" ] || return 0
-                tmp=$(mktemp -d)
-                mkdir -p "$tmp/homebrew"
-                cp "''${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/homebrew}''${XDG_CONFIG_HOME:-$HOME/.homebrew}/trust.json" "$tmp/homebrew/" 2>/dev/null || true
-                sed -nE 's/^brew "([^"]+\/[^"]+)".*trusted: true.*/\1/p' ${brewfile} \
-                  | while read -r n; do XDG_CONFIG_HOME="$tmp" "$brew_bin" trust --formula "$n" >/dev/null 2>&1 || true; done
-                sed -nE 's/^cask "([^"]+\/[^"]+)".*trusted: true.*/\1/p' ${brewfile} \
-                  | while read -r n; do XDG_CONFIG_HOME="$tmp" "$brew_bin" trust --cask "$n" >/dev/null 2>&1 || true; done
-                out=$(XDG_CONFIG_HOME="$tmp" HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" bundle cleanup --file=${brewfile} 2>&1) || true
-                rm -rf "$tmp"
-                if [ -n "$out" ] && [ "''${DOTFILES_ALLOW_BREW_CLEANUP:-}" != 1 ]; then
-                  echo "error: この switch は Brewfile に無い brew 項目を uninstall / untap する:" >&2
-                  echo "$out" >&2
-                  echo "消してよければ DOTFILES_ALLOW_BREW_CLEANUP=1 を付けて再実行。残すなら nix/modules/darwin/homebrew.nix に宣言する。" >&2
-                  return 1
-                fi
-              }
-            '';
 
           # darwin-rebuild evaluates as root; only its Git SSH transport needs the
           # invoking user's SSH config, known_hosts and agent. Keep activation and
@@ -257,39 +224,82 @@
               --preserve-env=SSH_AUTH_SOCK -- /usr/bin/ssh "$@"
           '';
 
+          homeManager = "${inputs.home-manager.packages.${system}.home-manager}/bin/home-manager";
+
+          # Linux は 2 種類ある: WSL (home-manager standalone のみ) と Mac Mini の Lima ゲスト
+          # (NixOS なので OS 層も管理する)。/etc/NIXOS の有無で判別し、darwin の switch が
+          # system + home をまとめて適用するのと同じ挙動に揃える。どの機械でも
+          # `nix run .#switch` だけ覚えていれば済むようにするための分岐。
+          linuxHomeTarget = ''
+            def home-target [] {
+              if ("/etc/NIXOS" | path exists) { "${username}-mini-vm" } else { "${username}-${system}" }
+            }
+          '';
+
           # switch と update 系が共有する適用本体。
-          # darwin: darwin-rebuild で system + home 両方適用
-          # linux:  Linux は 2 種類ある: WSL (home-manager standalone のみ) と
-          #   Mac Mini の Lima ゲスト (NixOS なので OS 層も管理する)。
-          #   /etc/NIXOS の有無で判別し、darwin の switch が system + home を
-          #   まとめて適用するのと同じ挙動に揃える。どの機械でも
-          #   `nix run .#switch` だけ覚えていれば済むようにするための分岐。
-          # 各行の `|| return`: update 系は `if ! apply_switch` で呼ぶので
-          # 関数内では set -e が効かず、system の失敗後に home へ進んでしまう。
+          # 外部コマンドが失敗すると Nushell はそこでエラーを投げるので、system の失敗後に
+          # home へ進むことは無い (bash 版は各行の `|| return` で止めていた)。update 系は
+          # apply-system を try で包み、失敗したら lock を戻す。
+          # after-switch: darwin は Homebrew を activation の後に利用者として揃える
+          # (理由は nix/modules/darwin/homebrew.nix の brewBundle)。update 系は lock を
+          # commit してから呼ぶ。system は新しい lock で適用済みなので、brew の失敗で
+          # lock を戻すと、動いている system と lock が食い違う。
           applySwitch =
             if pkgs.stdenv.hostPlatform.isDarwin then
               ''
-                ${brewCleanupGuard}
-                apply_switch() {
-                  brew_cleanup_guard || return
-                  /usr/bin/sudo --preserve-env=SSH_AUTH_SOCK \
-                    GIT_SSH_COMMAND=${darwinGitSSH} \
-                    ${inputs.nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild \
-                    switch --flake ".#${username}-${system}" "$@" || return
+                def apply-system [args: list<string>] {
+                  (^/usr/bin/sudo --preserve-env=SSH_AUTH_SOCK
+                    "GIT_SSH_COMMAND=${darwinGitSSH}"
+                    ${inputs.nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild
+                    switch --flake ".#${username}-${system}" ...$args)
+                }
+
+                # --rollback / --switch-generation で brew-bundle を持たない前の世代へ戻ったときは
+                # 飛ばす。system の切り替えは成功しているので、ここで失敗にしない。
+                def after-switch [] {
+                  let bundle = "/run/current-system/brew-bundle"
+                  if ($bundle | path exists) {
+                    ^$bundle
+                  } else {
+                    print --stderr $"note: この世代には ($bundle) が無いので、Homebrew は揃えない"
+                  }
                 }
               ''
             else
               ''
-                apply_switch() {
-                  home_target="${username}-${system}"
-                  if [ -e /etc/NIXOS ]; then
-                    home_target="${username}-mini-vm"
-                    sudo nixos-rebuild switch --flake ".#mini-vm" "$@" || return
-                  fi
-                  ${inputs.home-manager.packages.${system}.home-manager}/bin/home-manager \
-                    switch --flake ".#$home_target" "$@" || return
+                ${linuxHomeTarget}
+
+                def apply-system [args: list<string>] {
+                  if ("/etc/NIXOS" | path exists) {
+                    ^sudo nixos-rebuild switch --flake ".#mini-vm" ...$args
+                  }
+                  ^${homeManager} switch --flake $".#(home-target)" ...$args
                 }
+
+                def after-switch [] {}
               '';
+
+          # darwin-rebuild は世代の一覧や切り替え (--list-generations / --rollback /
+          # --switch-generation) でも 0 で終わる。これらは宣言した新しい構成を適用しないので、
+          # switch は after-switch を呼ばず、update 系は lock を触る前に断る (適用していない
+          # lock を commit しない)。
+          generationOnly = ''
+            const generation_only = ["--list-generations", "--rollback", "--switch-generation", "-G", "--help"]
+
+            def applies-new-config [args: list<string>] {
+              $args | all {|arg| $arg not-in $generation_only }
+            }
+          '';
+
+          switchApp = writeNu "switch" ''
+            ${applySwitch}
+            ${generationOnly}
+
+            def --wrapped main [...args: string] {
+              apply-system $args
+              if (applies-new-config $args) { after-switch }
+            }
+          '';
 
           # lock を更新して適用し、変わっていれば commit まで行う。push はしない
           # (共有 main への公開は、人が commit を見てから打つ一手に残す)。
@@ -300,43 +310,65 @@
             { targets, lane }:
             mkApp name ''
               ${applySwitch}
-              cd "$(git rev-parse --show-toplevel)"
+              ${generationOnly}
 
-              # mini-vm の lock は dotfiles-lock-propose の PR からだけ入る。ここで commit すると
-              # 作業コピーが origin より先行し、dotfiles-autoswitch が毎朝止まる。
-              if [ -e /etc/NIXOS ]; then
-                echo "error: NixOS (mini-vm) では update しない。lock は dotfiles-lock-propose の PR 経由で入る" >&2
-                exit 1
-              fi
-              if ! git diff --quiet || ! git diff --cached --quiet; then
-                echo "error: 未コミットの変更がある。commit か stash してから再実行する" >&2
-                git status --short >&2
-                exit 1
-              fi
+              # 一時ログを消してから、元の終了コードで終わる (bash 版の EXIT trap の代わり)。
+              def or-remove [log: path, job: closure] {
+                try { do $job } catch {|e|
+                  rm --force $log
+                  exit ($e.exit_code? | default 1)
+                }
+              }
 
-              # 更新前に main へ追いつく。古い lock から update すると、mini-vm が merge 済みの
-              # lock と分岐した commit を作ってしまう。この後で自分で switch するので、
-              # pull が起こす post-merge / post-rewrite の switch は止める。
-              DOTFILES_SKIP_AUTO_SWITCH=1 git pull --rebase
+              def --wrapped main [...args: string] {
+                if not (applies-new-config $args) {
+                  print --stderr $"error: update は世代の一覧・切り替えの引数を受け付けない: ($args | str join ' ')"
+                  exit 1
+                }
+                cd (^git rev-parse --show-toplevel | str trim)
 
-              log=$(mktemp)
-              trap 'rm -f "$log"' EXIT
-              nix flake update ${targets} 2>&1 | tee "$log"
+                # mini-vm の lock は flake-lock-proposal.yaml の PR からだけ入る。ここで commit すると
+                # 作業コピーが origin より先行し、dotfiles-autoswitch が毎朝止まる。
+                if ("/etc/NIXOS" | path exists) {
+                  print --stderr "error: NixOS (mini-vm) では update しない。lock は flake-lock-proposal.yaml の PR 経由で入る"
+                  exit 1
+                }
+                let unstaged = (^git diff --quiet | complete).exit_code != 0
+                let staged = (^git diff --cached --quiet | complete).exit_code != 0
+                if $unstaged or $staged {
+                  print --stderr "error: 未コミットの変更がある。commit か stash してから再実行する"
+                  print --stderr --no-newline (^git status --short)
+                  exit 1
+                }
 
-              # 適用に失敗した lock は commit しない。pull 済みの版へ戻し、dirty のまま残さない。
-              if ! apply_switch "$@"; then
-                git checkout -- flake.lock
-                echo "error: switch に失敗したので flake.lock を pull 済みの版へ戻した" >&2
-                exit 1
-              fi
+                # 更新前に main へ追いつく。古い lock から update すると、mini-vm が merge 済みの
+                # lock と分岐した commit を作ってしまう。この後で自分で switch するので、
+                # pull が起こす post-merge / post-rewrite の switch は止める。
+                with-env { DOTFILES_SKIP_AUTO_SWITCH: "1" } { ^git pull --rebase }
 
-              if git diff --quiet -- flake.lock; then
-                echo "flake.lock に差分なし"
-              else
-                git add flake.lock
-                git commit --quiet -m "chore(deps): flake.lock を更新 (${lane})" -m "$(cat "$log")"
-                echo "flake.lock を commit した。push は手で行う: git push"
-              fi
+                let log = (mktemp --tmpdir flake-update.XXXXXX)
+                or-remove $log { ^nix flake update ...${builtins.toJSON targets} o+e>| tee { save --force $log } }
+
+                # 適用に失敗した lock は commit しない。pull 済みの版へ戻し、dirty のまま残さない。
+                try {
+                  apply-system $args
+                } catch {
+                  ^git checkout -- flake.lock
+                  rm $log
+                  print --stderr "error: switch に失敗したので flake.lock を pull 済みの版へ戻した"
+                  exit 1
+                }
+
+                if (^git diff --quiet -- flake.lock | complete).exit_code == 0 {
+                  print "flake.lock に差分なし"
+                } else {
+                  ^git add flake.lock
+                  or-remove $log { ^git commit --quiet -m "chore(deps): flake.lock を更新 (${lane})" -m (open --raw $log) }
+                  print "flake.lock を commit した。push は手で行う: git push"
+                }
+                rm $log
+                after-switch
+              }
             '';
         in
         {
@@ -377,11 +409,16 @@
 
           # Keep false-success and credential-leak regressions in the CI gate (scripts/verify.sh).
           checks = {
+            t3-connect-mcp = pkgs.runCommand "t3-connect-mcp-tests" { } ''
+              ${pkgs.python3}/bin/python3 ${./scripts/tests/t3-connect-mcp.py} \
+                ${pkgs.python3}/bin/python3 ${./nix/modules/home/programs/t3code/connect-mcp.py} \
+                ${pkgs.lib.getExe pkgs.nushell} ${./nix/modules/home/programs/codex/merge-config.nu}
+              touch "$out"
+            '';
             dotfiles-autoswitch = pkgs.runCommand "dotfiles-autoswitch-tests" { } ''
               mkdir -p nix/modules/nixos scripts/tests infra/langfuse/scripts
               cp ${./nix/modules/nixos/mini-vm.nix} nix/modules/nixos/mini-vm.nix
               cp ${./scripts/tests/dotfiles-autoswitch.py} scripts/tests/dotfiles-autoswitch.py
-              cp ${./scripts/tests/lock-propose-heartbeat.py} scripts/tests/lock-propose-heartbeat.py
               cp ${./scripts/job-heartbeat.py} scripts/job-heartbeat.py
               cp ${./scripts/tests/job-heartbeat.py} scripts/tests/job-heartbeat.py
               cp ${./scripts/tests/job-heartbeat-activation.py} scripts/tests/job-heartbeat-activation.py
@@ -395,7 +432,6 @@
                 ]
               }
               ${pkgs.python3}/bin/python3 -B scripts/tests/dotfiles-autoswitch.py
-              ${pkgs.python3}/bin/python3 -B scripts/tests/lock-propose-heartbeat.py
               ${pkgs.python3}/bin/python3 -B -W error scripts/tests/job-heartbeat.py
               ${pkgs.python3}/bin/python3 -B -W error scripts/tests/job-heartbeat-activation.py
               touch "$out"
@@ -462,7 +498,7 @@
               pkgs
               system
               inputs
-              applySwitch
+              switchApp
               ;
           }
           // inputs.nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
@@ -492,37 +528,45 @@
               meta.description = "Scan repository content for secrets";
             };
 
-            switch = mkApp "switch" ''
-              ${applySwitch}
-              apply_switch "$@"
-            '';
+            switch = {
+              type = "app";
+              program = toString switchApp;
+            };
 
             build = mkApp "build" (
               if pkgs.stdenv.hostPlatform.isDarwin then
                 ''
-                  ${inputs.nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild \
-                    build --flake ".#${username}-${system}" "$@"
+                  def --wrapped main [...args: string] {
+                    ^${
+                      inputs.nix-darwin.packages.${system}.darwin-rebuild
+                    }/bin/darwin-rebuild build --flake ".#${username}-${system}" ...$args
+                  }
                 ''
               else
                 ''
-                  home_target="${username}-${system}"
-                  if [ -e /etc/NIXOS ]; then
-                    home_target="${username}-mini-vm"
-                    nixos-rebuild build --flake ".#mini-vm" "$@"
-                  fi
-                  ${inputs.home-manager.packages.${system}.home-manager}/bin/home-manager \
-                    build --flake ".#$home_target" "$@"
+                  ${linuxHomeTarget}
+
+                  def --wrapped main [...args: string] {
+                    if ("/etc/NIXOS" | path exists) {
+                      ^nixos-rebuild build --flake ".#mini-vm" ...$args
+                    }
+                    ^${homeManager} build --flake $".#(home-target)" ...$args
+                  }
                 ''
             );
 
             update = mkUpdate "update" {
-              targets = "";
+              targets = [ ];
               lane = "local";
             };
 
-            # mini-vm の fast レーン (dotfiles-lock-propose@fast) と同じ input を手元で先取りする。
+            # flake-lock-proposal.yaml の fast レーンと同じ input を手元で先取りする。
             update-ai-tools = mkUpdate "update-ai-tools" {
-              targets = "llm-agents claude-code-overlay cclens";
+              targets = [
+                "llm-agents"
+                "claude-code-overlay"
+                "cclens"
+              ];
               lane = "local fast";
             };
 
@@ -537,32 +581,34 @@
             # Workers Scripts) とは別のトークン。名前が同じなので、間違えて同じ .age に
             # 混ぜないこと (権限も用途も違う)。
             tofu = mkApp "tofu" ''
-              root=$(${pkgs.git}/bin/git rev-parse --show-toplevel)
-              key="$HOME/.ssh/id_ed25519"
+              def --wrapped main [...args: string] {
+                let root = (^${pkgs.git}/bin/git rev-parse --show-toplevel | str trim)
+                let key = ($env.HOME | path join ".ssh" "id_ed25519")
 
-              if [ ! -f "$key" ]; then
-                echo "error: $key が無い。secrets/secrets.nix の受信者鍵が必要" >&2
-                exit 1
-              fi
+                if not ($key | path exists) {
+                  print --stderr $"error: ($key) が無い。secrets/secrets.nix の受信者鍵が必要"
+                  exit 1
+                }
 
-              # コマンド置換なので age が失敗すれば set -e でここで止まる。
-              # `< <(age ...)` だと復号失敗でも空を読んで素通りしてしまうため避けている。
-              env_content=$(${pkgs.age}/bin/age -d -i "$key" "$root/secrets/tofu-env.age")
-              # here-string を使う (here-doc だと nix のインデント文字列剥がしと
-              # 終端マーカーの位置がぶつかって壊れやすい)。
-              while IFS='=' read -r k v; do
-                [ -n "$k" ] || continue
-                # shellcheck disable=SC2163  # "k=v" の形なので正しく export される
-                export "$k=$v"
-              done <<< "$env_content"
+                # 復号に失敗すると age の非 0 終了でここで止まる。空の環境で tofu へ進まない。
+                let env_content = (^${pkgs.age}/bin/age -d -i $key $"($root)/secrets/tofu-env.age")
+                # 1 行 1 つの KEY=VALUE。値に = が入ってもよいよう、最初の = だけで分ける。
+                $env_content
+                | lines
+                | each {|line| $line | split row --number 2 "=" }
+                | where {|kv| ($kv | first) != "" }
+                | each {|kv| { ($kv | first): ($kv | get --optional 1 | default "") } }
+                | reduce --fold {} {|it, acc| $acc | merge $it }
+                | load-env
 
-              # R2 にリージョンは無いが S3 バックエンドが必須項目として要求する。
-              # versions.tf の `region = "auto"` と揃えておく。
-              export AWS_REGION=auto
-              export AWS_DEFAULT_REGION=auto
+                # R2 にリージョンは無いが S3 バックエンドが必須項目として要求する。
+                # versions.tf の `region = "auto"` と揃えておく。
+                $env.AWS_REGION = "auto"
+                $env.AWS_DEFAULT_REGION = "auto"
 
-              cd "$root/tofu" || exit 1
-              exec ${pkgs.opentofu}/bin/tofu "$@"
+                cd $"($root)/tofu"
+                exec ${pkgs.opentofu}/bin/tofu ...$args
+              }
             '';
           };
         };
@@ -615,24 +661,18 @@
             # キャッシュヒットでビルドが走らず、ハングも起きない。
           ];
 
-          # 両アーキテクチャで同一モジュールを共有。
-          #
           # 第 2 引数は**役割**。アーキテクチャとは別の軸として明示的に渡す。
-          #   alwaysOn: 24/365 で置きっぱなしにする拠点か (現状は Mac Mini だけ)。
-          #             人が前に座っていないので、落ちても誰も気づかない。だから
-          #             証拠を残す番人 (network-watchdog) を入れる対象になる。
+          #   alwaysOn: 24/365 で置きっぱなしにする拠点か。人が前に座っていないので、
+          #             落ちても誰も気づかない。だから証拠を残す番人 (network-watchdog)
+          #             を入れる対象になる。
           #
-          # ⚠️ いま「x86_64-darwin = mini = alwaysOn」が 1:1 なのは**偶然**。mini が
-          # Intel なのは買った時期の話で、常時起動であることとは何の関係も無い。
-          # だから番人の有無を `system == "x86_64-darwin"` では分岐させない
-          # (そう書くと mini を Apple Silicon に置き換えた日に、誰にも気づかれずに
-          # 番人が消える)。機械を入れ替えるときは、arch ではなくこの alwaysOn を
-          # 新しいホストへ付け替えること。
-          #
-          # Why not ホスト名で分岐: darwinConfigurations のキーは
-          # `${username}-${system}` で、nix run .#switch がこの形で自動選択している
-          # (下のコメント参照)。キーにホスト名を入れると switch が壊れるため、
-          # キーの形は変えずに、生成側の引数で役割を渡す形にした。
+          # 今の darwin ホストは Pro だけで、alwaysOn のホストは無い。Intel mini の
+          # macOS は Nix から外して Ansible が持つ (docs/mini-ansible.md)。常時起動の
+          # Apple Silicon 機を足す日は、新しい aarch64-darwin ホストとして alwaysOn を
+          # 付ける。番人の有無を arch で分岐させないのはこのため (常時起動かどうかは
+          # 買った機械の CPU と関係が無い)。
+          # ⚠️ そのホストを足すときは switch の自動選択も見直す。キーは
+          # `${username}-${system}` なので、2 台目の aarch64-darwin は Pro と衝突する。
           mkDarwinSystem =
             system:
             {
@@ -644,11 +684,8 @@
               # 理由: 新ホストを足すときに書き忘れたら評価エラーで気づけるように。
               hostName,
               alwaysOn ? false,
-              shellLinksManagedByAnsible ? false,
-              userDefaultsManagedByAnsible ? false,
             }:
             inputs.nix-darwin.lib.darwinSystem {
-              specialArgs = { inherit userDefaultsManagedByAnsible; };
               modules = [
                 {
                   # プラットフォームは darwinSystem の `system` 引数ではなく
@@ -661,6 +698,7 @@
                   networking.computerName = hostName;
                 }
                 ./nix/modules/darwin/system.nix
+                ./nix/modules/darwin/nh-clean.nix
                 ./nix/modules/darwin/homebrew.nix
                 ./nix/modules/darwin/apple-container.nix
               ]
@@ -681,7 +719,6 @@
                     useUserPackages = true;
                     backupFileExtension = "backup";
                     extraSpecialArgs = {
-                      inherit shellLinksManagedByAnsible;
                       llmAgents = llmAgentsFor system;
                       cclens = cclensFor system;
                       t3Limits = t3LimitsFor system;
@@ -690,18 +727,12 @@
                     };
                     users.${username} = {
                       # nix-secure-enclave-key の upstream `systems` は aarch64-darwin
-                      # のみ (packages.default が aarch64-darwin でしかビルドされない)。
-                      # x86_64-darwin (Intel Mac Mini) で homeManagerModules.default を
-                      # 無条件 import すると `self.packages.${pkgs.system}.default` の
-                      # 評価自体が存在しない attr で落ちる。optionals で system 分岐して
-                      # Intel Mac ではこの import 自体を評価させない (`nix eval` すら
-                      # 通らないので mkIf では防げない — import するかどうかのレベルで切る)。
+                      # のみ。darwin 構成は aarch64-darwin だけなので無条件に import する。
                       imports = [
                         ./nix/modules/home
                         inputs.agent-skills.homeManagerModules.default
                         ./nix/modules/home/agent-skills.nix
-                      ]
-                      ++ inputs.nixpkgs.lib.optionals (system == "aarch64-darwin") [
+                        ./nix/modules/home/agent-plugins.nix
                         inputs.nix-secure-enclave-key.homeManagerModules.default
                         ./nix/modules/darwin/secure-enclave-key.nix
                       ];
@@ -717,6 +748,14 @@
             };
         in
         {
+          # Intel Mac 用の ESP-IDF shell だけを perSystem の外で出す。esp-dev 自身の nixpkgs
+          # (x86_64-darwin を持つ版) で組むので、dotfiles の nixpkgs が x86_64-darwin を
+          # 外しても評価できる。ホスト構成と switch は出さない (docs/esp-idf.md)。
+          devShells.x86_64-darwin.esp-idf = import ./nix/devshells/esp-idf.nix {
+            system = "x86_64-darwin";
+            espDev = inputs.esp-dev;
+          };
+
           # system 別の darwinConfiguration を生成
           # nix run .#switch が perSystem の system で自動選択
           # ⭐️ キーの形 (`${username}-${system}`) は変えないこと。役割は第 2 引数で渡す。
@@ -730,8 +769,9 @@
                   modules = [
                     ({ lib, ... }: {
                       disabledModules = [ ./nix/modules/darwin/apple-container.nix ];
-                      # Pinned nix-darwin internal module option; verify on every lock upgrade.
-                      system.activationScripts.homebrew.text = lib.mkForce "";
+                      # Homebrew activation is already empty for every Darwin output
+                      # (nix/modules/darwin/homebrew.nix); also keep brew-bundle inert here.
+                      dotfiles.homebrew.bundleAfterSwitch = false;
                       home-manager.users.${username}.home.activation = {
                         installLaunchdUI = lib.mkForce {
                           data = "";
@@ -752,15 +792,6 @@
                     })
                   ];
                 };
-            # Mac Mini (Intel)。Lima ゲスト (mini-vm) を載せた 24/365 の拠点。
-            # macOS 側は nix 管理を凍結中なのでこの hostName 宣言は当たらない。
-            # network-watchdog / homebrew の brews と同じ「M チップ化した日に効く予約」。
-            "${username}-x86_64-darwin" = mkDarwinSystem "x86_64-darwin" {
-              hostName = "mini";
-              alwaysOn = true;
-              shellLinksManagedByAnsible = true;
-              userDefaultsManagedByAnsible = true;
-            };
           };
 
           # Mac Mini (Intel) 上の Lima ゲスト。
@@ -804,7 +835,6 @@
                 config.allowUnfree = true;
               };
               extraSpecialArgs = {
-                shellLinksManagedByAnsible = false;
                 llmAgents = llmAgentsFor "x86_64-linux";
                 cclens = cclensFor "x86_64-linux";
                 t3Limits = t3LimitsFor "x86_64-linux";
@@ -815,6 +845,7 @@
                 ./nix/modules/home
                 inputs.agent-skills.homeManagerModules.default
                 ./nix/modules/home/agent-skills.nix
+                ./nix/modules/home/agent-plugins.nix
               ];
             };
             # Raw upstream Node requires mini-vm's existing nix-ld; keep WSL unchanged.

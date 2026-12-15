@@ -11,7 +11,7 @@
 # 前提が欠けていたら黙って exit 0 する。通知は補助機能なので、鍵が無い環境や
 # 復号できない状況で Claude Code の動作を妨げない。
 #
-# --job: Claude の hook ではなく macOS の定期ジョブ (uv tool の週次更新など) の失敗通知。
+# --job: Claude の hook ではなく macOS の定期ジョブ (uv tool の更新など) の失敗通知。
 # 戻る先のセッションが無いので URL 無しでも送り、launchd がジョブ終了時に process group を
 # 片付けて背景の curl を殺さないよう送信を待つ。入力の形 (title/message/cwd) は hook と同じ。
 set -u

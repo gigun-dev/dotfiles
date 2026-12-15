@@ -1,4 +1,4 @@
-"""Execute evaluated switch and SSH transport bodies using only fixture commands."""
+"""Execute the built switch app and SSH transport using only fixture commands."""
 import os
 from pathlib import Path
 import re
@@ -9,10 +9,11 @@ import unittest
 
 class Switch(unittest.TestCase):
     def setUp(self):
-        self.source = Path(os.environ['SWITCH_BODY']).read_text()
+        # The app is a Nushell script; drop its store shebang and run it with TEST_NU.
+        self.source = Path(os.environ['SWITCH_APP']).read_text().split('\n', 1)[1]
         self.system = os.environ['TEST_SYSTEM']
         self.darwin = self.system.endswith('darwin')
-        self.transport = re.search(r'GIT_SSH_COMMAND=(/nix/store/[^\s\\]+)', self.source)
+        self.transport = re.search(r'GIT_SSH_COMMAND=(/nix/store/[^\s"\\]+)', self.source)
         if self.darwin:
             self.assertIsNotNone(self.transport)
 
@@ -39,6 +40,7 @@ class Switch(unittest.TestCase):
                     body = body.replace('/opt/homebrew/bin/brew', str(bin / 'brew'))
                     body = body.replace('/usr/local/bin/brew', str(bin / 'brew'))
                     body = body.replace('/usr/bin/sudo', str(bin / 'sudo'))
+                    body = body.replace('/run/current-system/brew-bundle', str(bin / 'brew-bundle'))
                     transport = bin / 'git-ssh-as-user'
                     if self.darwin:
                         body = body.replace(self.transport[1], str(transport))
@@ -53,6 +55,10 @@ class Switch(unittest.TestCase):
                         self.executable(bin / command, checks +
                             'printf "%s\\n" "' + command + ':$*" >> "$CALL_LOG"\n' +
                             ('exit 99\n' if command in ('cachix', 'curl', 'nix') else 'exit "$STATUS"\n'))
+                    # Homebrew runs as the invoking user, after the system switch succeeded.
+                    self.executable(bin / 'brew-bundle', '''[ "$HOME" != "$FAKE_ROOT_HOME" ] || exit 95
+printf '%s\\n' "brew-bundle:$*" >> "$CALL_LOG"
+''')
                     self.executable(bin / 'sudo', '''printf '%s\\n' "$@" >> "$SUDO_LOG"
 preserve_socket=0
 transport=
@@ -79,13 +85,17 @@ exec "$@"
                         'UNRELATED_SECRET': 'synthetic-do-not-preserve',
                         'GIT_SSH_COMMAND': 'synthetic-untrusted-inherited-command',
                     }
-                    result = subprocess.run([os.environ['TEST_BASH'], '-c', body + '\napply_switch "$@"',
-                                             'fixture', '--option', 'fixture value'], env=env,
-                                            capture_output=True, text=True, timeout=10)
+                    app = base / 'switch.nu'
+                    app.write_text(body)
+                    result = subprocess.run([os.environ['TEST_NU'], '--no-config-file', str(app),
+                                             '--option', 'fixture value'], env=env,
+                                            capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, status, result.stderr)
                     expected = []
                     if self.darwin:
                         expected = [f'darwin-rebuild:switch --flake .#gigun-{self.system} --option fixture value']
+                        if status == 0:
+                            expected.append('brew-bundle:')
                         self.assertEqual(sudo_log.read_text().splitlines(), [
                             '--preserve-env=SSH_AUTH_SOCK', f'GIT_SSH_COMMAND={transport}',
                             str(bin / 'darwin-rebuild'), 'switch', '--flake', f'.#gigun-{self.system}',
@@ -98,6 +108,41 @@ exec "$@"
                             target = 'mini-vm' if nixos else self.system
                             expected.append(f'home-manager:switch --flake .#gigun-{target} --option fixture value')
                     self.assertEqual(log.read_text().splitlines(), expected)
+
+    def test_brew_bundle_follows_only_a_new_darwin_configuration(self):
+        if not self.darwin:
+            self.skipTest('Only Darwin runs brew-bundle after the switch')
+        # (arguments, brew-bundle present, darwin-rebuild status) -> brew-bundle called, note printed
+        cases = [
+            (['--list-generations'], True, 0, False, False),
+            (['--switch-generation', '3'], True, 0, False, False),
+            ([], False, 0, False, True),
+            ([], False, 42, False, False),
+        ]
+        for args, present, status, called, noted in cases:
+            with self.subTest(args=args, present=present, status=status), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp)
+                bin = base / 'bin'
+                bin.mkdir()
+                log = base / 'calls'
+                bundle = base / 'current-system' / 'brew-bundle'
+                body = re.sub(r'/nix/store/[^\s"\']+/bin/([A-Za-z0-9_-]+)', lambda m: str(bin / m[1]), self.source)
+                body = body.replace('/usr/bin/sudo', str(bin / 'sudo'))
+                body = body.replace('/run/current-system/brew-bundle', str(bundle))
+                self.executable(bin / 'sudo', 'shift 2\nexec "$@"\n')
+                self.executable(bin / 'darwin-rebuild', 'printf "%s\\n" "darwin-rebuild:$*" >> "$CALL_LOG"\nexit "$STATUS"\n')
+                if present:
+                    bundle.parent.mkdir()
+                    self.executable(bundle, 'printf "%s\\n" brew-bundle >> "$CALL_LOG"\n')
+                app = base / 'switch.nu'
+                app.write_text(body)
+                result = subprocess.run([os.environ['TEST_NU'], '--no-config-file', str(app), *args],
+                                        env={'HOME': str(base), 'PATH': str(bin), 'CALL_LOG': str(log),
+                                             'STATUS': str(status)},
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual('brew-bundle' in log.read_text().splitlines(), called)
+                self.assertEqual('note:' in result.stderr, noted, result.stderr)
 
     def test_git_ssh_transport_runs_native_ssh_as_the_declared_user(self):
         if not self.darwin:

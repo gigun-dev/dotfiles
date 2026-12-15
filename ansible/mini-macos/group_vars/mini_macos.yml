@@ -8,10 +8,9 @@ mini_apply_ack: false
 mini_update_ack: false
 mini_owners:
   shell: ansible
-  packages: manual
-  formulae: ansible
+  homebrew: ansible
   defaults: ansible
-  launchd: manual
+  net_watchdog: ansible
   lima_daemon: ansible
   signing_tools: manual
 # mini の対話シェルは Nix に依存しない最小構成 (docs/adr/0014)。共通の zsh/ は配らない。
@@ -27,20 +26,44 @@ mini_shell_legacy_links:
   - {dest: .config/sheldon, target: sheldon}
   - {dest: .config/zeno, target: zeno}
   - {dest: .config/zsh/functions, target: zsh/functions}
-# Homebrew as a whole remains manual. Only formulae explicitly transferred below
-# may be selected by the formulae target; network/auth tools and casks stay outside.
-mini_formula_policy:
-  lima: {owner: ansible, state: adopted}
-  xcodegen: {owner: manual, state: pending}
-  mo: {owner: manual, state: pending}
-mini_formulae: [lima]
-mini_casks: []
+# mini の役割 (iPhone バックアップ・画面共有・Xcode・Lima のホスト・常駐サービス) に要るもの。
+# homebrew target はこれらが入っていることだけを保ち、upgrade も宣言外の削除もしない。
+# 宣言外の formula / cask / tap と、要らないと判断したものの一覧は docs/mini-ansible.md。
+mini_brew_bin: /usr/local/bin
+mini_taps: []
+mini_formulae:
+  - lima # mini-vm のホスト
+  - tailscale # SSH と tailscale serve の経路。brew services の system daemon で動く
+  - gh # mini の dotfiles checkout の Git credential helper
+  - xcodegen # Xcode project の生成
+  - fzf # 以下 3 つは最小 shell が使い、選択リンクも Ansible が持つ
+  - zoxide
+  - ripgrep
+# 画面共有で mini の前に座るときの道具。どれも auto_updates なので更新はアプリに任せる。
+mini_casks:
+  - google-chrome
+  - karabiner-elements
+  - monitorcontrol
+  - aqua-voice
+  - figma
+  - iterm2
+# 明示更新 (update.yml) で選べるもの。auto_updates の cask を brew で上げると壊れる
+# (nix/modules/darwin/homebrew.nix の 2026-11-25 の記録) ので cask は選べない。
+# mini_tool_policy が Cellar のパスと SHA-256 で選択リンクを固定している formula
+# (fzf / zoxide / ripgrep / xcodegen) も選べない。版を変えるときは policy の版・checksum・
+# リンクと一緒に変える。
 mini_update_formulae: []
-mini_update_casks: []
 mini_defaults:
   - {domain: com.apple.dock, key: autohide, type: bool, value: true}
   - {domain: NSGlobalDomain, key: KeyRepeat, type: int, value: 2}
-mini_stage_dir: /Users/gigun/Library/Application Support/dotfiles-migration/network-watchdog
+# 番人 (network-watchdog) の user agent。script は checkout から独立させるためコピーで置く。
+mini_watchdog_label: dev.gigun.net-watchdog
+mini_watchdog_app_dir: "{{ mini_home }}/Library/Application Support/net-watchdog"
+mini_watchdog_log_dir: "{{ mini_home }}/Library/Logs/net-watchdog"
+mini_watchdog_plist: "{{ mini_home }}/Library/LaunchAgents/{{ mini_watchdog_label }}.plist"
+mini_watchdog_conflicts:
+  - /Library/LaunchDaemons/dev.gigun.net-watchdog.plist
+  - /Library/LaunchDaemons/org.nixos.network-watchdog.plist
 # mini-vm をブート時に system ドメインから起動する (tasks/lima_daemon.yml)。
 mini_lima_bin: /usr/local/bin/limactl
 mini_lima_min_version: "2.3.0"
@@ -131,26 +154,6 @@ mini_tool_policy:
         force: true
       update_policy: manual
     adoption: {state: adopted, owner: ansible}
-  fd:
-    target:
-      version: "10.5.0"
-      source:
-        kind: homebrew_cellar
-        formula: fd
-        path: /usr/local/Cellar/fd/10.5.0/bin/fd
-        integrity: {kind: executable_sha256, sha256: 99d0efbc645043b6458983bb082c6a4080108d4a3c117d4e8e39a4045689be9f}
-        artifact: {kind: homebrew_bottle_sha256, platform: sonoma, sha256: c57f68964c5f724c61ab92d691e84d82123fe258e69d416bca3d58d403eeb73a}
-        archive_integrity: {kind: homebrew_source_sha256, sha256: e6d9e90730bf316101691e49d59cc02565278dc3779d33a77423801569484851}
-      selection: {mode: interactive_cli, state: pending}
-      update_policy: manual
-    adoption:
-      state: pending
-      owner: nix
-      current:
-        version: "10.4.2"
-        path: /etc/profiles/per-user/gigun/bin/fd
-        integrity: {kind: executable_sha256, sha256: a083021398fb6212798cb658b94ac912845d76f874d368a16c2bced33d644a15}
-        active_in_login_shell: true
   vivid:
     target:
       version: "0.11.1"

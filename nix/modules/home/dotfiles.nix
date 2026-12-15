@@ -2,7 +2,6 @@
   config,
   pkgs,
   lib,
-  shellLinksManagedByAnsible ? false,
   gigunPlugins,
   ...
 }:
@@ -10,7 +9,6 @@ let
   dotfilesPath = "${config.home.homeDirectory}/ghq/github.com/gigun-dev/dotfiles";
   mkLink = path: config.lib.file.mkOutOfStoreSymlink "${dotfilesPath}/${path}";
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  agySettings.toolPermission = "always-proceed";
   claudeSettings = builtins.fromJSON (builtins.readFile ../../../claude/settings.json);
   # Linux hosts need the shared plugin registry, but not Darwin-only permissions,
   # hooks or prose carrying /Users paths. Keep the subset derived from the same
@@ -32,44 +30,7 @@ let
       ../../../claude/settings.json
     else
       builtins.toFile "claude-settings-linux.json" (builtins.toJSON linuxClaudeSettings);
-  uvActivationInputs = builtins.path {
-    path = ../../../uv;
-    name = "uv-activation-inputs";
-    filter =
-      path: _:
-      builtins.elem path (
-        map toString [
-          ../../../uv
-          ../../../uv/sync-tools.sh
-          ../../../uv/tools.txt
-          ../../../uv/uv.toml
-        ]
-      );
-  };
-
-  # launchd は StandardOutPath の親ディレクトリを作らないので、既存の ~/Library/Logs 直下に置く。
-  uvUpgradeLog = "${config.home.homeDirectory}/Library/Logs/uv-tool-upgrade.log";
-  # launchd の PATH は /usr/bin:/bin 程度なので、bark-notify.sh が使う age / jq を store から渡す。
-  # xxd・openssl・curl・readlink は macOS 標準のものを使う。
-  uvToolUpgrade = pkgs.writeShellScript "uv-tool-upgrade" ''
-    set -u
-    export PATH=${
-      lib.makeBinPath [
-        pkgs.age
-        pkgs.jq
-      ]
-    }:/usr/bin:/bin
-    date
-    out=$(UV_BIN=${pkgs.uv}/bin/uv ${pkgs.bash}/bin/bash "${uvActivationInputs}/sync-tools.sh" --upgrade 2>&1)
-    status=$?
-    printf '%s\n' "$out"
-    [ "$status" != 0 ] || exit 0
-    body=$(printf '%s\n' "$out" | grep -E 'upgrade に失敗|Takumi Guard|error' | tail -n 3)
-    jq -n --arg message "''${body:-exit $status}"$'\n'"詳細: ${uvUpgradeLog}" --arg cwd "${dotfilesPath}" \
-      '{title: "uv tool upgrade 失敗", message: $message, cwd: $cwd}' \
-      | "${dotfilesPath}/claude/hooks/bark-notify.sh" --job || true
-    exit "$status"
-  '';
+  uvActivationInputs = import ./uv-activation-inputs.nix;
 
   # SF Symbols の CLI は自分の実行ファイルパスから親の .app を遡ってリソース
   # (Contents/Resources) を読むため、bundle の外へ symlink を張ると
@@ -80,34 +41,6 @@ let
   codexAgentsMd = pkgs.runCommand "codex-agents-md" { } ''
     sh ${../../../agents/codex-agents-md.sh} ${../../../agents} > $out
   '';
-
-  # agy (Antigravity CLI) に gigun marketplace の plugin を読ませる。Claude で有効にしている
-  # gigun plugin を同じ正本から導き、host 間・harness 間で有効な plugin がずれないようにする。
-  # agy-mcp は agy 自身を呼ぶ MCP、telemetry は Claude / Codex のセッションログを読むものなので
-  # agy には渡さない。macOS 専用の MCP (tableplus-mcp・xcode-mcp) は Claude 側で無効か未登録
-  # なので、Linux 向けに別の除外は要らない。外部 npm plugin (rea) は下の agyExternalPlugins
-  # の entry で読ませ、Git source の外部 plugin は agy 版が無いので agy が黙って飛ばす。
-  # Why not agy plugin install / import: plugin のコピーを作るので claude-code の更新が届かない。
-  # path は絶対パスで書く。agy 1.5.5 は文書と違って `~/` を展開せず、その entry を
-  # "must be an absolute path" で飛ばす (2026-11-12 実測)。
-  agyPlugins = lib.subtractLists [ "agy-mcp" "telemetry" ] gigunPlugins.autoEnable;
-
-  # marketplace の外部 npm plugin (rea) は claude-code/plugins に実体が無いので、
-  # gigun-plugins の flake が包んだ agy 版を別 entry で読ませる。node と skill の分割は
-  # パッケージ側が持ち、ここは解析エンジンの環境だけを渡す (with-ghidra と同じ値)。
-  # Why not rea setup: ~/.gemini/config/ に書き、起動パスと Ghidra の store path を
-  # 実行時の値で焼き込むので、switch で動かせない。
-  ghidraRea = pkgs.callPackage ../../packages/ghidra-rea { };
-  hasGhidraRea = pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
-  agyExternalPlugins = pkgs.agy-external-plugins.override {
-    mcpEnv = lib.optionalAttrs hasGhidraRea {
-      rea.rea = {
-        GHIDRA_INSTALL_DIR = "${ghidraRea}/lib/ghidra";
-        JAVA_HOME = "${ghidraRea.passthru.jdk.home}";
-      };
-    };
-  };
-  agyExternalNames = lib.attrNames agyExternalPlugins.passthru.sources;
 
   # gigun plugin は claude/settings.json に書かず、marketplace を正本にして live へ反映する
   # (gigun-dev/claude-code todo 0070)。未記載のものだけ true で足し、GUI で切り替えた値は
@@ -138,8 +71,6 @@ in
     # Langfuse の非秘密接続先。鍵は ~/.config/claude-code/langfuse.env に分離する。
     "claude-code/langfuse-endpoints.env".text =
       builtins.readFile ../../../claude/langfuse-endpoints.env;
-  }
-  // lib.optionalAttrs (!shellLinksManagedByAnsible) {
     "sheldon".source = mkLink "sheldon";
     "zeno".source = mkLink "zeno";
     "zsh/functions".source = mkLink "zsh/functions";
@@ -154,52 +85,8 @@ in
   # login 専用の PATH 追加も repository を正本にする（既存 .zprofile は HM が退避）。
   home.file.".zprofile".text = builtins.readFile ../../../zsh/.zprofile;
 
-  # agy は plugins.json を読むだけで書き換えない (plugin の install 状態は config.json 側)。
-  home.file.".gemini/config/plugins.json".text = builtins.toJSON {
-    entries = [
-      {
-        path = "${config.home.homeDirectory}/ghq/github.com/gigun-dev/claude-code/plugins";
-        include_only = lib.subtractLists agyExternalNames agyPlugins;
-      }
-      {
-        path = "${agyExternalPlugins}";
-        include_only = lib.intersectLists agyExternalNames agyPlugins;
-      }
-    ];
-  };
-
-  # agy の承認方針を Pro と mini-vm で揃える。always-proceed は terminal コマンドに加えて
-  # MCP の tool 呼び出しも確認なしで通す (agy 1.5.x の changelog)。T3 Code の Antigravity
-  # セッション (`agy acp`) もこの値に従う。既定の request-review だと REA などの MCP を
-  # 呼ぶたびに承認待ちで止まり、T3 から任せた作業が進まない。
-  # Why not Auto モード: 安全なコマンドは通すが、MCP の呼び出しは毎回確認する (mini-vm の
-  # agy acp で確認)。Why not mcp(...) の許可ルール: 特定の server だけでなく agy 全体を
-  # 確認なしで動かしたい。
-  # merge の理由は上の Claude settings と同じ: agy も /config の操作で settings.json を
-  # 書き直すので、宣言したキーだけを入れ、他のキー (trustedWorkspaces 等) は残す。
-  home.activation.configureAgySettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    AGY_DIR="${config.home.homeDirectory}/.gemini/antigravity-cli"
-    SETTINGS_FILE="$AGY_DIR/settings.json"
-    SOURCE_FILE="${pkgs.writeText "agy-settings.json" (builtins.toJSON agySettings)}"
-    if [ -n "''${DRY_RUN_CMD:-}" ]; then
-      echo "would merge declarative agy settings into $SETTINGS_FILE"
-    else
-      mkdir -p "$AGY_DIR"
-      TEMP_FILE="$(mktemp "$AGY_DIR/.settings.json.XXXXXX")"
-      if [ -f "$SETTINGS_FILE" ]; then
-        MERGE_INPUT=("$SETTINGS_FILE" "$SOURCE_FILE")
-      else
-        MERGE_INPUT=("$SOURCE_FILE")
-      fi
-      if ! ${lib.getExe pkgs.jq} -s 'reduce .[] as $x ({}; . * $x)' "''${MERGE_INPUT[@]}" > "$TEMP_FILE"; then
-        rm -f "$TEMP_FILE"
-        echo "agy settings: merge failed; $SETTINGS_FILE is unchanged" >&2
-        exit 1
-      fi
-      chmod 600 "$TEMP_FILE"
-      mv "$TEMP_FILE" "$SETTINGS_FILE"
-    fi
-  '';
+  # ~/.gemini/config/plugins.json と REA / Ghidra は agent-plugins.nix、
+  # agy の settings.json / mcp_config.json は programs/agy/default.nix が持つ。
 
   # launchd-ui: unsigned app — download from GitHub Releases
   # https://github.com/azu/launchd-ui
@@ -262,28 +149,7 @@ in
     UV_BIN=${pkgs.uv}/bin/uv $DRY_RUN_CMD ${pkgs.bash}/bin/bash "${uvActivationInputs}/sync-tools.sh" || true
   '';
 
-  # uv tool の更新は activation から外し (オフラインで軽く保つ)、週 1 回ここで回す。
-  # 失敗は Claude hook と同じ Bark 経路 (bark-notify.sh --job) で知らせ、詳細は uvUpgradeLog に残す。
-  # Darwin だけ: mini-vm の uv tool は google-colab-cli 1 つで、Bark の秘密は system の
-  # agenix (root 管理) にあり home の unit から読めない。WSL は常時起動していない。
-  launchd.agents.uv-tool-upgrade = lib.mkIf isDarwin {
-    enable = true;
-    config = {
-      ProgramArguments = [ "${uvToolUpgrade}" ];
-      # 月曜 12:00。寝ていた回は起床時に 1 回だけ走る (launchd が取りこぼしをまとめる)。
-      StartCalendarInterval = [
-        {
-          Weekday = 1;
-          Hour = 12;
-          Minute = 0;
-        }
-      ];
-      ProcessType = "Background";
-      LowPriorityIO = true;
-      StandardOutPath = uvUpgradeLog;
-      StandardErrorPath = uvUpgradeLog;
-    };
-  };
+  # uv tool の更新は activation から外し (オフラインで軽く保つ)、maintenance.nix の uv-tool-upgrade が回す。
 
   # dotfiles リポの git hooks を有効化。pre-commit は nix fmt 自動適用 (CI fmt 失敗防止)、
   # post-merge/post-rewrite/post-checkout は pull した Nix 構成の自動 switch。
@@ -391,10 +257,8 @@ in
       [ -e "$dst" ] && mv "$dst" "$dst.backup"
       ln -sf "$src" "$dst"
     }
-    ${lib.optionalString (!shellLinksManagedByAnsible) ''
-      link_force "${dotfilesPath}/zsh/.zshrc" "${config.home.homeDirectory}/.zshrc"
-      link_force "${dotfilesPath}/zsh/.zshenv" "${config.home.homeDirectory}/.zshenv"
-    ''}
+    link_force "${dotfilesPath}/zsh/.zshrc" "${config.home.homeDirectory}/.zshrc"
+    link_force "${dotfilesPath}/zsh/.zshenv" "${config.home.homeDirectory}/.zshenv"
 
     # Claude Code (~/.claude/ は memory/log 等があるので個別リンク)
     # 指示の正本は agents/。Claude は AGENTS.md の `@~/.claude/shared/*.md` で断片を読むので、

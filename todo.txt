@@ -1,6 +1,6 @@
-(A) 2026-09-10 mini-vm から旧 proposal timer・writer credential・heartbeat を撤去し、autoswitch を匿名 read へ移して旧 host writer credential を失効する +mini-vm +security @unattended @user old:DF-37 see:docs/mini-vm.md dep:0164 id:0002
+(A) 2026-09-10 mini-vm の旧 host writer credential を、最後の利用者 langfuse-update-propose の撤去後に provider 側で失効する。旧 lock timer・lock heartbeat (hub の予定枠を含む)・/var/lib/dotfiles-lock-trial の撤去と autoswitch の匿名 read は済み +mini-vm +security @unattended @user old:DF-37 see:docs/mini-vm.md dep:0164 id:0002
 (A) 2026-09-10 realbind 用の GitHub 認証を一般 agent の ambient credential と分ける。組織側 GitHub App、member 化後の FGPAT、専用主体へ隔離した classic/OAuth 例外の順で選ぶ +security @user old:DF-37 see:docs/credential-inventory.md dep:0002 id:0003
-(B) 2026-09-10 autoswitch と lock-propose fast/slow の成功 heartbeat の実受入を終える。残りは週次 slow の初回枠、差分なし経路、missed/recovered、計画停止、二重配信防止、個人 Bark 配信と iPhone 表示 +notify see:docs/job-heartbeat-activation.md old:DF-35 id:0005
+(B) 2026-09-10 autoswitch の成功 heartbeat の実受入を終える。残りは missed/recovered、計画停止、二重配信防止、個人 Bark 配信と iPhone 表示。lock-propose fast/slow は sender ごと撤去した +notify see:docs/job-heartbeat-activation.md old:DF-35 id:0005
 (B) 2026-09-10 Cloudflare OS に AI プロバイダを繋ぎ、チャットでモデルが応答して Neurons 消費が実測できる状態にする +cloudflare-os old:DF-13 see:docs/cloudflare-os.md id:0007
 (B) 2026-09-10 Langfuse を codex 経由の推論に挟み、トレースに出るところまで確認する +cloudflare-os old:DF-24 see:docs/cloudflare-os.md id:0008
 (B) 2026-09-10 codex.097969.xyz に、認証失敗が続く送信元へのレート制限を入れる +cloudflare-os old:DF-22 see:docs/cloudflare-os.md id:0009
@@ -11,7 +11,6 @@
 (C) 2026-09-10 apple/container が再起動後に手を触れず apiserver running になることを確認する @device +infra old:DF-5 id:0016
 (C) 2026-09-10 cloudflare-os へ gatekeeper-mcp の固定 client_id 対応の issue を投稿する +cloudflare-os old:DF-30 see:docs/drafts/gatekeeper-mcp-static-client-id.md id:0017
 (C) 2026-09-10 Slack 書き込み gatekeeper を、upstream PR #95 の動向を見て着手・見送り・自前実装のどれかに決める +cloudflare-os old:DF-31 see:docs/cloudflare-os.md id:0018
-(C) 2026-09-10 pve の SSD を交換するか再インストールするか決める(データは mini へ退避済み。mini のストレージ整理と連動) @device +infra id:0019
 (A) 2026-09-11 Claude から Codex への実委譲で prompt-file が選ばれ、日本語・表・引用符・バッククォートが改変されず届くことを確認する +claude @unattended see:docs/agent-execution.md id:0025
 2026-09-11 実際の並列セッションで重い検証が1枠に収まり、単独/重複時の所要時間と失敗を再測定する +claude @unattended see:docs/agent-execution.md id:0029
 2026-09-11 ESP32 ホストテストの無条件再コンパイルによる所要を測定し、対象選択や ccache の導入が必要か決める +claude @unattended see:docs/agent-execution.md id:0030
@@ -37,7 +36,6 @@
 2026-10-17 Cachix の provider 側 writer を確認して失効し、Pro / mini の local writer 設定を削除して、read substituter だけで build を受入する +security @user see:docs/security.md by:codex id:0100
 2026-10-17 実 credential ごとに provider の期限・最終利用・resource・複製先を突合し、Downloads の候補は provider 照合・失効・旧 credential の拒否まで行う。値は残さず、判断・確認日・次操作だけを記録する +security @user see:docs/credential-inventory.md by:me id:0101
 2026-10-18 git hook (post-merge / post-rewrite / post-checkout) がエージェントや端末の無い process から呼ばれたとき、switch せず手で打つ command だけ表示するか決める。ryoppippi はエージェントにも switch させるので、違えるなら理由を残す +security @user see:docs/security-recovery.md by:me id:0102
-2026-10-18 JST 深夜のfast/slow timer明示とsender/hub予定枠の修正をレビューし、本番反映の承認後に自然receiptを確認する（修正・境界/重複回帰検証済み、本番未適用） +notify +mini-vm see:docs/job-heartbeat-activation.md by:me id:0103
 2026-10-22 mini の標準 checkout に Guard 共通設定を取り込み、接続承認後に bootstrap --guard-only と読み取り専用検査を行う。macOS の Nix 凍結は維持 +security @user see:docs/guard.md by:codex id:0106
 2026-10-22 Guard の HM 引き継ぎ3試験と新規ファイルのステージを確認済み。Git flake の実評価は Nix daemon socket のアクセス拒否で未確認。許可が得られた場合だけ評価を再開する +security @user by:me id:0107
 2026-10-27 mini の CLI 管理方針を所有・版・取得元・checksum種別・対話選択・更新方針の共通宣言へ揃え、fzf/zoxide/ripgrep/XcodeGen と検証済み候補の保留状態をテストする +mini by:me id:0114
@@ -50,16 +48,13 @@
 (B) 2026-11-08 +claude agent-skills-nix (Kyure-A/agent-skills-nix) を導入するか決める。取り込み元が ryoppippi 以外にも増えるか、plugin の user scope オン/オフとの二層化を受け入れるかが分かれ目。あわせて ryoppippi が MCP をどう宣言・配布しているかを調べる (claude-code の plugins/*/.mcp.json 方式との比較) by:me id:0131
 2026-11-08 plamo-translate: Takumi Guard (pypi.flatt.tech) に 1.2.0 が出たら uv tool install --reinstall -p 3.14 --managed-python plamo-translate でパッケージ名指定に戻す (今は pypi.org の wheel をローカルパスで入れており uv tool upgrade で上がらない) by:me id:0133
 2026-11-08 +docs ADR を棚卸しし、今の意図と違うものを覆すか畳む (古く、意図と違うことがあるとユーザー談) by:me id:0135
-(C) 2026-11-08 uv cache (約 8G) を掃除できる状態に戻す。MCP を起動した uv run / uvx が実行中ずっと cache の lock を持つので、uv 側の対応を待つ間は再起動直後、Claude Code と Codex を開く前に uv cache prune を流す。--force は使わない +cleanup see:docs/storage-cleanup.md by:claude id:0141
-2026-11-08 +infra pve の外部死活監視を作る: mini など外から書き込み可否を叩く (read-only に落ちると通知とログが同時に死ぬため) see:docs/pve-ssd-failure.md by:claude dep:0019 id:0145
-2026-11-08 +infra pve の vm-101 (supabase-01) が使用率 98%。ディスクを広げるか中身を整理する see:docs/pve-ssd-failure.md by:claude dep:0019 id:0146
+(C) 2026-11-08 uv cache (約 8G) を掃除できる状態に戻す。MCP を起動した uv run / uvx が実行中ずっと cache の lock を持つので、uv 側の対応を待つ間は他のエージェントが止まっているときに pkill -f 'uv run --script' してから uv cache prune を流す (再起動しても MCP が立ち上がるので条件にならない。2026-11-21 に 10.1GiB 消えた)。--force は使わない +cleanup see:docs/storage-cleanup.md by:claude id:0141
 2026-11-08 Finder の iPhone Wi-Fi 自動バックアップが壊れたバックアップを毎日作り直す件の恒久対策 (iCloud バックアップへ切り替えるか、ケーブルで一度完走させて Wi-Fi 自動バックアップを止める)。対象が Pro か mini かも確かめる see:docs/storage-cleanup.md by:claude id:0148
 2026-11-08 +nix 長く残る gc root を整理する: ~/.local/state/esp-idf/nix-profile-1-link (3.5GiB)、direnv の cc-handson / swift-mcp-app、dotfiles と worktree の result symlink。nix run .#build の result を残さない形も検討 see:docs/storage-cleanup.md by:claude id:0155
-2026-11-09 +infra pve が tailnet から 62 日 offline で、LAN の 192.168.11.100 にも届かない (2026-11-08 確認)。電源断か孤立かを物理的に確かめる。0019 の判断の前提 @device see:docs/pve-ssd-failure.md by:claude id:0156
 2026-11-09 miniのTaildriveが現在使えるかを実機クライアントで確認し継続・廃止とtag:storageの要否を決める +tailscale see:docs/tailnet.md by:me id:0158
 2026-11-09 1Password Agentic Autofill を対応エージェントへ接続し、ログイン要求・本人承認・秘密非表示を検証する。mini は app・CLI が未導入なので、凍結 Nix 外の導入経路を確認する +security by:me id:0159
 2026-11-09 +ci 手元 (aarch64-darwin) の sh scripts/verify.sh が nix flake check で codex-agents-md (b2bdd9d で追加) を x86_64-linux 向けに build しようとして platform mismatch で落ちる。darwin で verify.sh が通るよう、Linux 構成の derivation を darwin の check から外すか docs/testing.md の手元手順を直す by:claude id:0161
-2026-11-09 無人更新の提案を GitHub App writer の Actions workflow へ移す。次は GitHub 外の沈黙監視、main 反映後の最初の自然発火 receipt の確認、旧 App key の provider 側失効、ADR 0003 の置換 +ci +security @unattended @user see:docs/adr/0003-update-mini-vm-through-lock-proposal-prs.md by:me id:0164
+2026-11-09 無人更新の提案を GitHub App writer の Actions workflow へ移し終える。flake.lock は移行済みで mini-vm の旧 lock timer も撤去した。残りは GitHub 外の沈黙監視、Actions の最初の自然発火の確認、Langfuse 提案の受入と mini-vm の langfuse-update-propose 撤去、旧 App key の provider 側失効、ADR 0003 の置換 +ci +security @unattended @user see:docs/adr/0003-update-mini-vm-through-lock-proposal-prs.md by:me id:0164
 2026-11-09 +git ローカルブランチを整理する。fix/xdg-in-zshenv は main に入っていて消してよい。chore/public-preparation (9c3e302、公開向けの文書分離) と feat/mini-ansible (2 commits) は未統合で、統合するか捨てるかを決める。feat/mini-ripgrep-adoption は task 0114、chore/dotfiles-security-audit (T3 Code の worktree) は公開前監査の作業 by:claude id:0163
 (A) 2026-11-09 SOPS の復旧経路の残りを受入する。host identity の消失、独立端末、break-glass 材料、限定 state restore +security @user see:docs/security-recovery.md by:codex id:0166
 (A) 2026-11-09 計画再起動のあと、mini / mini-vm の Tailscale が自動で Running に戻り、SSH・主要 service・Serve が復帰することを受入する +security +mini-vm +tailscale @user see:docs/tailnet.md by:codex id:0171
@@ -76,7 +71,7 @@
 2026-11-12 miniのorphan NotchBarをbootoutし、LaunchAgent plist・checkout・socket候補を削除して再監査から消えた。repo宣言は既に削除済み。ProはSSH到達不能のため、到達可能な端末でLaunchAgent・app・checkoutの残存確認と同じ撤去が残る +mini +cleanup @user see:docs/mini-ansible.md by:me id:0196
 2026-11-12 asc-mcpのmainへcheck必須・strict・PR必須(承認0)・admin適用・linear history・force push/deletion禁止・会話解決必須を設定し、auto-mergeとbranch削除を有効化した。direct development npm patch・package files限定のworkflowをPR #8で検証中。Codex auto reviewはPR open時に自動起動することを実確認した。代表PR merge後にproduction patchへ広げるか判断する +asc-mcp +ci +security @user by:me id:0197
 2026-11-12 asc-mcp を Node 26 LTSで実buildし、engines・workflow・依存互換性が通れば24から更新する。miniのhost-global Nodeとは分離し、ローカルXcode projectでNodeが必要になった時はproject宣言と実buildを根拠に非Nix runtimeを選ぶ +asc-mcp +mini @unattended by:me id:0198
-2026-11-13 +test flake の checks の棚卸しの残り。.nix から shell 本文を文字列で切り出す 6 テストを、評価済みスクリプトを渡す形 (developer-checks.nix の SWITCH_BODY と同じ) へ移す。activation-inputs・claude-user-settings・actions-flake-proposal の現在値への結びつきを外す。sops-host-delivery と sops-migration-config の扱いを決める by:me id:0199
+2026-11-13 +test flake の checks の棚卸しの残り。.nix から shell 本文を文字列で切り出す 6 テストを、評価済みスクリプトを渡す形 (developer-checks.nix の SWITCH_APP と同じ) へ移す。activation-inputs・claude-user-settings・actions-flake-proposal の現在値への結びつきを外す。sops-host-delivery と sops-migration-config の扱いを決める by:me id:0199
 2026-11-13 +mini-vm autoswitch が CI green を待つ関門を残すか決め直す。Nix を変えた commit の build が取り消し・失敗した直後に docs だけの commit が来ると、build skipped のまま green になる。build できない変更は autoswitch 自身の build が止めるので、通り得るのは checks だけが落ちる変更 see:docs/adr/0011-push-without-a-local-gate-and-apply-only-green-commits.md by:me id:0200
 2026-11-13 +claude mini-vm の外部 plugin を Nix のビルドで入れ、gigun-marketplace-refresh timer と claude-code checkout への依存を無くすか決める see:docs/research/agent-skills-nix.md by:claude id:0201
 2026-11-13 +security Apple Ads へ公開鍵を登録し、発行される client ID / team ID / key ID / ad account ID を接続して、Search Term Popularity API の実認証と実 dev server の起動を受入する see:docs/adr/0018-unify-secret-delivery-with-sops-and-allow-device-recipients-for-development.md by:me id:0202
