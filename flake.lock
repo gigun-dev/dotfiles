@@ -114,11 +114,11 @@
     "cloudflare-os": {
       "flake": false,
       "locked": {
-        "lastModified": 1797024942,
-        "narHash": "sha256-bLoeR8O0yXgwrA4yel4v/xydZztDXjQoALhbfclfKoc=",
+        "lastModified": 1797111147,
+        "narHash": "sha256-fu+Qg03QO6r4+8A3ffB+a0UYgTJicgAqviLa39CLO2c=",
         "owner": "cloudflare",
         "repo": "cloudflare-os",
-        "rev": "cf41a9fba001ac90f09b77e156095f6cefdf3d93",
+        "rev": "5faafb4512d24e8391038c1d60676ad0ca36e757",
         "type": "github"
       },
       "original": {
