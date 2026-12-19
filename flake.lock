@@ -350,11 +350,11 @@
     "langfuse-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797332488,
-        "narHash": "sha256-cR/lXrSW2W/7UXHjmNKNVgOq8LLR/AnXzCIaZf+wo9k=",
+        "lastModified": 1797441697,
+        "narHash": "sha256-B97OM8RCX9vuZi57lcuKwx7JiWH0vm/WyRkfc5bfFJg=",
         "owner": "langfuse",
         "repo": "skills",
-        "rev": "9f3c7c0b15ca996632023d29ac45fc07f52edb98",
+        "rev": "97d3a51ec883e83dea3b50090a6438d4cf63b248",
         "type": "github"
       },
       "original": {
