@@ -73,6 +73,7 @@
       fzf
       eza
       bat
+      dust # clean-storage skill が計測に使う
       zoxide
       jq
 
