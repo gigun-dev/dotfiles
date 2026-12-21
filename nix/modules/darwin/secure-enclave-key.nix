@@ -24,7 +24,7 @@ let
   # keyFile から ".pub" を導出するだけなので、"~/.ssh/id_enclave_key" という文字列を
   # このファイル内で 2 箇所に書く (上の identities.git-signing.keyFile と、もし
   # ここでベタ書きしたら) 二重管理を避けるため、config から読んで組み立てる。
-  enclaveKeyFile = config.programs.nix-secure-enclave-key.identities.git-signing.keyFile;
+  enclaveKeyFile = config.programs.secure-enclave-key.identities.git-signing.keyFile;
   enclavePubKeyPath =
     if lib.hasPrefix "~/" enclaveKeyFile then
       "${config.home.homeDirectory}/${lib.removePrefix "~/" enclaveKeyFile}.pub"
@@ -44,7 +44,7 @@ let
   signingEmail = config.programs.git.settings.user.email;
 in
 {
-  programs.nix-secure-enclave-key = {
+  programs.secure-enclave-key = {
     enable = true;
 
     identities.git-signing = {
@@ -107,7 +107,7 @@ in
   # signingIdentity 用途 (github.type = "signing") で GitHub に認証鍵としては
   # 登録していないため、認証の成否という意味では順序を入れ替えても実害はほぼ無い。
   programs.ssh.settings."*".IdentityFile = lib.mkForce [
-    config.programs.nix-secure-enclave-key.identities.git-signing.keyFile
+    config.programs.secure-enclave-key.identities.git-signing.keyFile
     "~/.ssh/id_ed25519"
   ];
 
@@ -137,11 +137,11 @@ in
   # マシンごとに Secure Enclave が別鍵を生成するため (このファイル冒頭のコメント
   # 参照)、ハードコードすると宣言と実体が即座にズレる。
   home.activation.nix-secure-enclave-key-allowed-signers =
-    # upstream の nix-secure-enclave-key-ensure (公開鍵を書き出す activation) より
+    # upstream の secure-enclave-key-ensure (公開鍵を書き出す activation) より
     # 後に走らないと、初回 switch では公開鍵がまだ無くこの activation が空振りする。
     # DAG 依存で「ensure の後」を明示することで、2 回目以降の switch を待たずに
     # 初回から allowed_signers が揃うようにしている。
-    lib.hm.dag.entryAfter [ "nix-secure-enclave-key-ensure" ] ''
+    lib.hm.dag.entryAfter [ "secure-enclave-key-ensure" ] ''
       pub_key_path=${lib.escapeShellArg enclavePubKeyPath}
       allowed_signers_file=${lib.escapeShellArg allowedSignersFile}
       signing_email=${lib.escapeShellArg signingEmail}
