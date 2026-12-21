@@ -298,11 +298,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797278591,
-        "narHash": "sha256-mBk070Q+wtmvSOcMxa3KrAUER3NoHLwrD3XhfwyttyM=",
+        "lastModified": 1797821964,
+        "narHash": "sha256-JZYlbCOlIUGv8SdFx1kojPqZoyYcwbpaEqu3nuizBIQ=",
         "owner": "gigun-dev",
         "repo": "claude-code",
-        "rev": "c372e47b854128d3e5619dda23cba3d77721da6c",
+        "rev": "fcbd3e685508c0074ed28d3de2f23912c8c1c174",
         "type": "github"
       },
       "original": {
