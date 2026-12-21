@@ -40,6 +40,23 @@ let
   mcpServers = lib.concatMapAttrs (_: p: p.mcpServers) plugins;
   skills = lib.concatMapAttrs (_: p: p.skills) plugins;
 
+  context7Mcp = pkgs.writeShellApplication {
+    name = "context7-mcp";
+    runtimeInputs = [ pkgs.nodejs ];
+    text = ''
+      exec npx --yes @upstash/context7-mcp@4.8.0
+    '';
+  };
+  context7.command = lib.getExe context7Mcp;
+  context7Plugin = pkgs.writeTextDir ".claude-plugin/plugin.json" (
+    builtins.toJSON {
+      name = "context7-local";
+      mcpServers.context7 = context7 // {
+        type = "stdio";
+      };
+    }
+  );
+
   # Codex の tool 呼び出しの待ち時間 (秒)。REA の解析は Codex の既定より長くかかる。
   # 420 は暫定設定 (2026-11) から引き継いだ値で、上限を測って決めたものではない。
   codexServerSettings.rea.tool_timeout_sec = 420;
@@ -89,6 +106,9 @@ in
 
   home.file =
     lib.mapAttrs' (name: p: lib.nameValuePair ".claude/skills/${name}" { source = p.dir; }) plugins
+    // {
+      ".claude/skills/context7-local".source = context7Plugin;
+    }
     # Codex は skill のディレクトリごとの symlink を読む (agent-skills.nix の agents target と同じ形)。
     // lib.mapAttrs' (skill: dir: lib.nameValuePair ".agents/skills/${skill}" { source = dir; }) skills;
 
@@ -123,7 +143,12 @@ in
   # merge-config.nu は宣言した server の表を丸ごと置き換えるので、暫定設定の
   # `# BEGIN dotfiles Codex REA` ブロック (command = "/bin/bash" と launcher の args) も
   # 最初の switch で消える。
-  dotfiles.codex.settings.mcp_servers = lib.mapAttrs (
-    server: command: { inherit command; } // codexServerSettings.${server} or { }
-  ) mcpServers;
+  dotfiles.codex.settings.plugins."context7@claude-plugins-official".enabled = false;
+  dotfiles.codex.settings.mcp_servers =
+    lib.mapAttrs (
+      server: command: { inherit command; } // codexServerSettings.${server} or { }
+    ) mcpServers
+    // {
+      inherit context7;
+    };
 }
