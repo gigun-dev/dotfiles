@@ -73,6 +73,10 @@ in
       # 前提の nh-clean daemon は nix/modules/darwin/nh-clean.nix。手で判断する整理は
       # docs/storage-cleanup.md。
       "clean-storage"
+      # 無いコマンドは global に入れず comma / nix run で走らせる (agents/shared/tools.md)。
+      # 前提の comma は packages.nix の comma-auto-pick。
+      "missing-tools"
+      "nix-github-rate-limit"
     ];
     # ryoppippi の残りの skill (tdd・vitest など) は選んでいないので配らない。
     skills.enableAll = [
