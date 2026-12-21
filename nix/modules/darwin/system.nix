@@ -16,9 +16,12 @@ in
   # Nix settings (ryoppippi pattern)。定期 GC は nh-clean.nix。
   nix.settings = {
     # 日次の GC だけでは、評価のたびに増えるゴミ (path: で store に写ったリポジトリ全体など、
-    # 1 個 816MB) に追いつかない日がある。空きが 20GiB を切ったら daemon がビルド中に
-    # 50GiB まで GC する。値は 460GB ディスクの Pro に合わせた。
-    min-free = 20 * 1024 * 1024 * 1024;
+    # 1 個 816MB) に追いつかない日がある。空きが 10GiB を切ったら daemon がビルド中に
+    # 50GiB まで GC する (ryoppippi と同じ値)。
+    # 2026-12-21: 20GiB から下げた。Pro の空きは 18GiB 前後で落ち着くので nix を呼ぶたびに
+    # GC が走り、root の無いビルド結果を消しては取り直していた。store に消せるものが無いと
+    # 空きは戻らず、閾値が常態より上にあると止まらない。
+    min-free = 10 * 1024 * 1024 * 1024;
     max-free = 50 * 1024 * 1024 * 1024;
     max-jobs = "auto";
     trusted-users = [
