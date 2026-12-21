@@ -311,8 +311,13 @@ fi
 # =============================================================================
 # Aliases — コマンド置換のみ（略語は zeno snippet で管理）
 # =============================================================================
-command -v eza &>/dev/null && alias ls='eza'
-command -v bat &>/dev/null && alias cat='bat'
+# Claude Code は対話シェルの alias を写し取って Bash ツールに載せる。エージェントは `ls -lL` の
+# ような本物の ls/cat の引数と出力を前提にするので、置換はエージェントのシェルでは張らない
+# (2026-12-21: eza の日付 `21 Dec 01:09` を 12/01 と読み違えた)。
+if [[ -z $CLAUDECODE ]]; then
+  command -v eza &>/dev/null && alias ls='eza'
+  command -v bat &>/dev/null && alias cat='bat'
+fi
 alias clr='clear'
 alias notchbar-cli="$HOME/ghq/github.com/gigun-dev/notchbar/.build/debug/notchbar-cli"
 alias ab='agent-browser'
