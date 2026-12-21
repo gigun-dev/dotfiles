@@ -98,11 +98,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797627656,
-        "narHash": "sha256-f1y6h4bf14d5NWDjZH4wmFc3UEvhcX0rBP8GyOKpcFY=",
+        "lastModified": 1797879657,
+        "narHash": "sha256-lELyVn9xIv2c1hJHHbcPVMS7hxYgj0o3wVZRpbsJUTk=",
         "owner": "ryoppippi",
         "repo": "claude-code-overlay",
-        "rev": "f1f389bd786dd5e2c55a831d2cb5a59bccdf80be",
+        "rev": "420bbcf6b023910e0709690feb08ffb18cd0c23e",
         "type": "github"
       },
       "original": {
@@ -371,11 +371,11 @@
         "systems": "systems_3"
       },
       "locked": {
-        "lastModified": 1797794026,
-        "narHash": "sha256-NeBpOPJpFLubZUQ+v6/3hKUUnH/GkXIDYYZVck7sMCw=",
+        "lastModified": 1797889543,
+        "narHash": "sha256-6ftYdHFzzwbOXtFf+W6SkzoKixMfJo7+ReRvgvuC1Ao=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "d00da780c41149bc0fb0e1919c784b183b943241",
+        "rev": "f740d716ab38d02dad1859acb6651581acf1b861",
         "type": "github"
       },
       "original": {
