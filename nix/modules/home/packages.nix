@@ -125,6 +125,7 @@
     ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
       # iOS / Swift 開発 — darwin 限定
       ipatool # App Store の iPhone / iPad 用 IPA 取得。認証は実行時に行う。
+      ipsw
       cocoapods
       xcodegen # project.yml から .xcodeproj 生成
       swiftformat # Swift フォーマッタ
