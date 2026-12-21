@@ -107,6 +107,14 @@ let
 in
 {
   virtualisation.docker.enable = true;
+  # 更新のたびに旧版の image が残る (2026-12-21 に 56 個・約 68GB)。compose は digest で pin して
+  # 起動時に pull し、rollback-safe.sh は image の対が変わる世代へは戻さないので、使っていない
+  # image を手元に残す理由が無い。
+  virtualisation.docker.autoPrune = {
+    enable = true;
+    dates = "weekly";
+    flags = [ "--all" ];
+  };
   environment.systemPackages = [ pkgs.docker-compose ];
 
   environment.etc."langfuse/compose.yaml".source = composeSource;
