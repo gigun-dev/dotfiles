@@ -58,7 +58,7 @@ du -sh /private/tmp/claude-501/*/*/scratchpad 2>/dev/null | sort -rh | head   # 
 | Chrome のオンデバイスモデル | 設定で無効化してから消す | `OptGuideOnDeviceModel`（Gemini Nano）約 4GB。無効化しないと再取得される |
 | Adobe Camera Raw | `rm -rf ~/Library/Caches/"Adobe Camera Raw 2"` | 再生成される。2026-03 に 7.8GB |
 | ESP32 ツールチェーン | `rm -rf ~/.cache/esp32drop` | arduino の toolchain。次のビルドで再取得。5.4GB |
-| Hugging Face | 使っていないモデルのみ手で消す | 使用中の whisper / PLaMo は残す |
+| Hugging Face | 使っていないモデルのみ手で消す | 使用中の Cohere Transcribe Nano / PLaMo は残す |
 
 iOS DeviceSupport はデバイス・OS ごとのディレクトリ（`~/Library/Developer/Xcode/iOS DeviceSupport/<機種> <OS>`）になっている。
 Simulator には不要で、実機デバッグとシンボル解決にだけ要る。
@@ -112,7 +112,7 @@ dirty な worktree は、変更が main に入っているかを調べてから�
 
 - Claude Code / Codex のセッション記録（`~/.claude`、`~/.codex/sessions`、thread_history）。
 - `~/.claude/plugins/cache`。動作中の MCP サーバー（cman など）がここから起動する。2026-03 に消したが、今は消さない。
-- 使用中の Hugging Face モデル（whisper、PLaMo）。
+- 使用中の Hugging Face モデル（Cohere Transcribe Nano、PLaMo）。
 - ebook2pdf アプリのライブラリ `~/Library/Application Support/ebook2pdf/Library/records`（変換済み PDF 51 件、17GB）。個人データで再生成できない。
 - Claude Desktop の `vm_bundles`（現行の 1 つ。消すと動かない）、bun のグローバルキャッシュ（全プロジェクトのハードリンク元）。
 - Nix の現行システム closure（約 6.8GB）。
