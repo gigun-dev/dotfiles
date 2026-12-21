@@ -5,6 +5,7 @@
   llmAgents, # inputs.llm-agents.packages.${system} (flake.nix の extraSpecialArgs)
   cclens, # inputs.cclens.packages.${system}.default (同上)
   t3Limits, # inputs.t3-limits.packages.${system}.default (同上)
+  commaWithDb, # inputs.nix-index-database.packages.${system}.comma-with-db (同上)
   ...
 }:
 {
@@ -66,6 +67,9 @@
       git-wt
       # PR を git-wt の worktree で開く (ryoppippi/dotfiles より移植)
       (callPackage ../../packages/git-wtpr { })
+      # `, <command>`: 入れていないコマンドを nixpkgs から 1 回だけ走らせる。エージェントの
+      # シェルには端末が無く comma の選択画面が開けないので、候補を自分で選ぶ版を使う。
+      (callPackage ../../packages/comma { comma-with-db = commaWithDb; })
 
       # Search / files
       ripgrep

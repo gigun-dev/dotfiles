@@ -79,6 +79,10 @@ in
   };
   # /etc/shells に nix の zsh を登録 (chsh で login shell に指定可能にする)。
   environment.shells = [ pkgs.zsh ];
+  # command-not-found が nixpkgs のどのパッケージかを答える。索引は nix-index-database の
+  # module が配る。comma は home.packages の comma-auto-pick。
+  programs.nix-index.enable = true;
+
   programs.zsh = {
     enable = true;
     # /etc/zshrc を骨抜きにして dotfiles の zsh/.zshrc に一本化する (mozumasu pattern)。

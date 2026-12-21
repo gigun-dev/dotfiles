@@ -99,6 +99,12 @@
       url = "github:Kyure-A/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # `, <command>` (comma) と command-not-found が引く nixpkgs の索引。週次で作られた DB を
+    # 取るので、手元で nix-index を回さない (初回の生成は 10 分以上かかる)。
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # ryoppippi の skill の上流。版は flake.lock で固定する。
     ryoppippi-dotfiles = {
       url = "github:ryoppippi/dotfiles";
@@ -632,6 +638,9 @@
           # (overlay に混ぜると nixpkgs 全体の評価に input が絡むため)。
           t3LimitsFor = system: inputs.t3-limits.packages.${system}.default;
 
+          # comma に索引を同梱したもの。nix/packages/comma が包んで home.packages に入れる。
+          commaWithDbFor = system: inputs.nix-index-database.packages.${system}.comma-with-db;
+
           # gigun marketplace の plugin 一覧。各ホストで未記載のものを有効にし、消えたものを落とす。
           gigunPlugins = import ./nix/gigun-plugins.nix inputs;
 
@@ -701,6 +710,7 @@
                 ./nix/modules/darwin/nh-clean.nix
                 ./nix/modules/darwin/homebrew.nix
                 ./nix/modules/darwin/apple-container.nix
+                inputs.nix-index-database.darwinModules.nix-index
               ]
               # 常時起動ホストにだけ入れる番人。2026-09-03 に mini が 7 時間
               # 外部と通信できなくなり (詳細は network-watchdog.sh の冒頭)、
@@ -722,6 +732,7 @@
                       llmAgents = llmAgentsFor system;
                       cclens = cclensFor system;
                       t3Limits = t3LimitsFor system;
+                      commaWithDb = commaWithDbFor system;
                       inherit skillSources;
                       inherit gigunPlugins;
                     };
@@ -838,11 +849,13 @@
                 llmAgents = llmAgentsFor "x86_64-linux";
                 cclens = cclensFor "x86_64-linux";
                 t3Limits = t3LimitsFor "x86_64-linux";
+                commaWithDb = commaWithDbFor "x86_64-linux";
                 inherit skillSources;
                 inherit gigunPlugins;
               };
               modules = [
                 ./nix/modules/home
+                inputs.nix-index-database.homeModules.nix-index
                 inputs.agent-skills.homeManagerModules.default
                 ./nix/modules/home/agent-skills.nix
                 ./nix/modules/home/agent-plugins.nix
