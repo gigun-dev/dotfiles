@@ -305,11 +305,12 @@ flush_spans() {
   [ -n "$payload" ] || return 0
   # 投げっぱなし。応答も失敗も見ない(セッションを1msでも待たせない)。
   # ヘッダ x-langfuse-ingestion-version:4 は v4 データモデルで即時反映させるため。
-  curl -s -o /dev/null --max-time 10 -X POST \
+  # 鍵と本文を引数に置くとプロセス一覧から読めるので、fd と標準入力で渡す。
+  printf '%s' "$payload" | curl -s -o /dev/null --max-time 10 -X POST \
     -H "Content-Type: application/json" \
-    -H "Authorization: Basic ${auth}" \
+    -H @<(printf 'Authorization: Basic %s\n' "$auth") \
     -H "x-langfuse-ingestion-version: 4" \
-    --data-binary "$payload" \
+    --data-binary @- \
     "$LANGFUSE_OTLP_ENDPOINT" >/dev/null 2>&1 &
   disown 2>/dev/null || true
 }
