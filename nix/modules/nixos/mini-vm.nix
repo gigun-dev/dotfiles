@@ -816,6 +816,22 @@ in
       extraArgs = "--keep-since 7d --keep 3 --optimise";
     };
   };
+  # nh clean all は Linux では uid 0 と 1000-1099 の profile しか見ない。Lima は macOS の uid を
+  # そのまま使うので gigun は 501 になり、対象から外れる (2026-12-21 に実測: 78 世代が残った)。
+  # gigun として nh clean user を先に走らせ、store の GC は後続の nh-clean に任せる。
+  systemd.services.nh-clean-user = {
+    description = "Nh clean (${username} の profile)";
+    path = [ config.nix.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = username;
+      ExecStart = "${lib.getExe config.programs.nh.package} clean user --keep-since 7d --keep 3 --no-gc";
+    };
+  };
+  systemd.services.nh-clean = {
+    wants = [ "nh-clean-user.service" ];
+    after = [ "nh-clean-user.service" ];
+  };
   nix.settings = {
     max-jobs = "auto";
     trusted-users = [
