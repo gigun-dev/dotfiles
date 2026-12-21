@@ -3,6 +3,7 @@
 ## About Me
 
 - I am gigun. Talk to me in Japanese.
+- Write commit messages in Japanese, keeping the Conventional Commits type and scope in English.
 
 ## How to Work
 

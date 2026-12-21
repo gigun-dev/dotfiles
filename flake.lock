@@ -708,11 +708,11 @@
     "ryoppippi-dotfiles": {
       "flake": false,
       "locked": {
-        "lastModified": 1797143399,
-        "narHash": "sha256-Gqfg65R05epg5jhz6yImgxzWNjnEAT6GL7wGIGpSH8k=",
+        "lastModified": 1797551587,
+        "narHash": "sha256-A0oYQya2kcTqBpSPKq9E4ragGJd3H0JTgrdaH/n2JDo=",
         "owner": "ryoppippi",
         "repo": "dotfiles",
-        "rev": "f2f0d371d606ef54f2174cb94710a1e9a296e5b2",
+        "rev": "5caa00a22619823106623fc7bd76ce96b7f06ba8",
         "type": "github"
       },
       "original": {

@@ -13,24 +13,11 @@
 # home-manager が skill ごとに link するので (static な dest が要る)、既存のものと並べて段階的に移せる。
 {
   config,
-  lib,
   skillSources,
   ...
 }:
 let
   home = config.home.homeDirectory;
-
-  # gigun-dev/claude-code の git-workflow plugin が上流の commit skill に当てていた置換。
-  # コミットメッセージを日本語にし、Conventional Commits の type と scope だけ英語に残す。
-  # 上流の文が変わったら黙って素通りさせず評価で止める。
-  commitFrom = "Write the message in English with UK spelling:";
-  commitTo = "Write the message in Japanese, keeping the Conventional Commits type and scope in English:";
-  japaneseCommit =
-    { original, ... }:
-    if lib.hasInfix commitFrom original then
-      builtins.replaceStrings [ commitFrom ] [ commitTo ] original
-    else
-      throw "agent-skills: ryoppippi の commit skill に置換元の文が無い。上流の変更を見て nix/modules/home/agent-skills.nix の commitFrom を直す";
 
   source = path: subdir: { inherit path subdir; };
 in
@@ -65,6 +52,8 @@ in
     # plugin 版を同時に有効にしない (agy は plugin の skill に名前の区切りを付けないので、
     # 同名の skill が 2 つ並ぶ)。移した plugin は claude-code の marketplace から外してある。
     skills.enable = [
+      # コミットメッセージの言語は skill ではなく agents/AGENTS.md に書く (上流と同じ置き場所)。
+      "commit"
       "worktree"
       "ask-other-agent"
       "review-loop"
@@ -91,10 +80,6 @@ in
       "swift-testing"
       "swiftui"
     ];
-    skills.explicit.commit = {
-      from = "ryoppippi";
-      transform = japaneseCommit;
-    };
 
     targets = {
       claude = {
