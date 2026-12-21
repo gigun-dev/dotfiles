@@ -805,10 +805,16 @@ in
   security.sudo.wheelNeedsPassword = false;
 
   # nix 設定は darwin/system.nix と揃える (キャッシュを共有するため)
-  nix.gc = {
-    automatic = true;
-    dates = "daily";
-    options = "--delete-older-than 7d";
+  # 世代の掃除は Pro の nh-clean.nix と同じ nh clean にする。nix.gc は root で動くので
+  # /nix/var/nix/profiles の世代しか消さず、home-manager の世代 (~/.local/state/nix/profiles) が
+  # 2026-09 から 78 個残って closure を固定していた (2026-12-21 に /nix が 109GiB)。
+  programs.nh = {
+    enable = true;
+    clean = {
+      enable = true;
+      dates = "daily";
+      extraArgs = "--keep-since 7d --keep 3 --optimise";
+    };
   };
   nix.settings = {
     max-jobs = "auto";
