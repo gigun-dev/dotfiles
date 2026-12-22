@@ -58,7 +58,7 @@ du -sh /private/tmp/claude-501/*/*/scratchpad 2>/dev/null | sort -rh | head   # 
 | Chrome のオンデバイスモデル | 設定で無効化してから消す | `OptGuideOnDeviceModel`（Gemini Nano）約 4GB。無効化しないと再取得される |
 | Adobe Camera Raw | `rm -rf ~/Library/Caches/"Adobe Camera Raw 2"` | 再生成される。2026-03 に 7.8GB |
 | ESP32 ツールチェーン | `rm -rf ~/.cache/esp32drop` | arduino の toolchain。次のビルドで再取得。5.4GB |
-| Hugging Face | 使っていないモデルのみ手で消す | 使用中の Cohere Transcribe Nano / PLaMo は残す |
+| Hugging Face | `hf cache ls` で見て `hf cache rm model/<org>/<name> --dry-run` で確かめてから消す | `hub/blobs` は全モデルの共有ストアなので手で消さない。`models--*` が数 KB に見えても、本体は共有ストアにある。使用中の Cohere Transcribe Nano / PLaMo は残す |
 
 iOS DeviceSupport はデバイス・OS ごとのディレクトリ（`~/Library/Developer/Xcode/iOS DeviceSupport/<機種> <OS>`）になっている。
 Simulator には不要で、実機デバッグとシンボル解決にだけ要る。
