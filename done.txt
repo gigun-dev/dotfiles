@@ -130,3 +130,4 @@ x 2026-11-26 2026-11-09 +infra pve が tailnet から 62 日 offline で、LAN �
 x 2026-11-26 2026-09-10 pve の SSD を交換するか再インストールするか決める(データは mini へ退避済み。mini のストレージ整理と連動) @device +infra id:0019 @dropped 2026-11-26 に pve を廃止した (本人判断)。復旧も監視もしない
 x 2026-12-14 2026-12-14 T3 Connect の端末別 MCP URL を Claude Code・Codex・agy に反映する +t3 by:codex id:0211
 x 2026-12-14 2026-12-14 agy が T3 Connect と localhost に二重接続しないようにする +t3 by:codex id:0212
+x 2026-12-21 2026-12-21 macOSでDevice MCPをClaude CodeとCodexへ登録する +agent by:codex id:0215

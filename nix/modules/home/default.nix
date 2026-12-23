@@ -19,6 +19,7 @@
     ./programs/ssh
     ./programs/t3code
     ./programs/codex
+    ./programs/device-mcp.nix
     ./programs/agy
   ];
 
