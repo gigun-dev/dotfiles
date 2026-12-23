@@ -65,7 +65,8 @@ in
       # 前提の comma は packages.nix の comma-auto-pick。
       "missing-tools"
       "nix-github-rate-limit"
-    ];
+    ]
+    ++ lib.optional (!pkgs.stdenv.isDarwin) "clean-storage";
     # ryoppippi の残りの skill (tdd・vitest など) は選んでいないので配らない。
     skills.enableAll = [
       "gigun"
@@ -83,15 +84,17 @@ in
     # 本文と worktree の掃除は上流のまま追従し、Pro に溜まるものだけ末尾に足す。
     # 前提の nh-clean daemon は nix/modules/darwin/nh-clean.nix。手で判断する整理は
     # docs/storage-cleanup.md。
-    skills.explicit.clean-storage = {
-      from = "ryoppippi";
-      path = "clean-storage";
-      packages = lib.optional pkgs.stdenv.isDarwin (pkgs.callPackage ../../packages/stale-temp { });
-      rewriteCommands = false;
-      transform =
-        { original, ... }:
-        original
-        + lib.optionalString pkgs.stdenv.isDarwin "\n${builtins.readFile ./clean-storage-darwin.md}";
+    # Linux は上の enable のまま。explicit で手を加えた skill はフォルダへの symlink 1 本では
+    # なく実フォルダで置かれ、既存の symlink があると home-manager の link が失敗する
+    # (2026-12-23 に Pro で発生。古い symlink を消して通した)。
+    skills.explicit = lib.optionalAttrs pkgs.stdenv.isDarwin {
+      clean-storage = {
+        from = "ryoppippi";
+        path = "clean-storage";
+        packages = [ (pkgs.callPackage ../../packages/stale-temp { }) ];
+        rewriteCommands = false;
+        transform = { original, ... }: "${original}\n${builtins.readFile ./clean-storage-darwin.md}";
+      };
     };
 
     targets = {
