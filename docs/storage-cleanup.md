@@ -14,7 +14,7 @@ APFS のクローン（`cp -c`、および既定の `ditto`）は、`du` で元�
 
 `~/Library/Logs/storage-usage/<日付>.tsv` に、1 日 1 回、`df` の空きと、3 階層までの 500MB 以上のフォルダが記録される（`nix/modules/home/maintenance.nix` の `storage-usage`、180 日分）。空きが急に減ったら、前の日のファイルと比べる。
 
-定型の掃除（キャッシュ、マージ済み worktree、Nix GC の確認）は ryoppippi の `clean-storage` スキルで行う（`nix/modules/home/agent-skills.nix` で配布）。この手順書は、その後に残る大物を測って判断するためのもの。
+定型の掃除（キャッシュ、マージ済み worktree、Nix GC の確認）は ryoppippi の `clean-storage` スキルで行う（`nix/modules/home/agent-skills.nix` で配布）。上流の本文に、Pro に溜まるアプリのキャッシュと一時フォルダの確認を `nix/modules/home/clean-storage-darwin.md` で足している。この手順書は、その後に残る大物を測って判断するためのもの。
 
 ## 現状を測る
 
@@ -29,6 +29,7 @@ du -sh ~/.cache/* | sort -rh | head -10
 du -sh ~/ghq/*/*/* | sort -rh | head -20                  # リポジトリごと
 du -sh /nix /Applications /private/tmp /private/var/run
 du -sh /private/tmp/claude-501/*/*/scratchpad 2>/dev/null | sort -rh | head   # セッション別スクラッチパッド
+du -xkd1 "$(getconf DARWIN_USER_TEMP_DIR)" 2>/dev/null | sort -rn | head   # mktemp の作業フォルダなど
 ```
 
 `df` の使用量とホーム配下の合計が大きくずれていたら、ホームの外（上の 3 行目）を疑う。
@@ -88,6 +89,7 @@ find ~/ghq -name .build -type d -maxdepth 4 -prune                         # Swi
 削除前に中身を見て、本人が決める。
 
 - **エージェントのスクラッチパッド**: `/private/tmp/claude-501/<作業ディレクトリ>/<セッションID>/scratchpad`。Claude Code がセッションごとに作る一時フォルダで、実験のたびにモデルやビルドのコピーを置くと数 GB ずつ増える（ebook2pdf の実験で 1 セッション 24GB）。動作中のセッションのものは消さない。直近の更新（`find <dir> -mmin -60`）と、その worktree を cwd にするプロセス（上の `lsof`）で判定し、終わったセッションの分は本人かそのセッションで片付ける。
+- **`mktemp` の作業フォルダ**: `$TMPDIR/tmp.*`。2026-12-23 の記録では `$TMPDIR` が 22.4GB で、うち 15.3GB が 1 つのフォルダだった。エージェントが使用中のことがあるので、手で `rm` せず、`clean-storage` スキルの `stale-temp` で確かめる（スクラッチパッドも同じ）。開いているファイル、プロセスの引数、24 時間以内の更新、同じ期間に動いた他のセッションの記録を見て、どれにも当たらないものだけを候補に出す。`$TMPDIR` のそれ以外（`com.apple.*` など）は対象にしない。
 - **Codex の作業フォルダ**: `~/Documents/Codex`（日ごとのフォルダ）と `~/.codex/worktrees`。中に ghq リポジトリの git worktree を含む。
 - **Pictures**（Lightroom、旧年のライブラリ、スクリーンショット）、**Downloads**。
 - **/Applications**（Adobe、Office、IntelliJ、Android Studio）と **~/.lmstudio**。

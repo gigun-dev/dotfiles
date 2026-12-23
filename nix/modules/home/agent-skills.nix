@@ -13,6 +13,8 @@
 # home-manager が skill ごとに link するので (static な dest が要る)、既存のものと並べて段階的に移せる。
 {
   config,
+  lib,
+  pkgs,
   skillSources,
   ...
 }:
@@ -59,9 +61,6 @@ in
       "review-loop"
       "blind-test-coder"
       "edit-skills"
-      # 前提の nh-clean daemon は nix/modules/darwin/nh-clean.nix。手で判断する整理は
-      # docs/storage-cleanup.md。
-      "clean-storage"
       # 無いコマンドは global に入れず comma / nix run で走らせる (agents/shared/tools.md)。
       # 前提の comma は packages.nix の comma-auto-pick。
       "missing-tools"
@@ -80,6 +79,20 @@ in
       "swift-testing"
       "swiftui"
     ];
+
+    # 本文と worktree の掃除は上流のまま追従し、Pro に溜まるものだけ末尾に足す。
+    # 前提の nh-clean daemon は nix/modules/darwin/nh-clean.nix。手で判断する整理は
+    # docs/storage-cleanup.md。
+    skills.explicit.clean-storage = {
+      from = "ryoppippi";
+      path = "clean-storage";
+      packages = lib.optional pkgs.stdenv.isDarwin (pkgs.callPackage ../../packages/stale-temp { });
+      rewriteCommands = false;
+      transform =
+        { original, ... }:
+        original
+        + lib.optionalString pkgs.stdenv.isDarwin "\n${builtins.readFile ./clean-storage-darwin.md}";
+    };
 
     targets = {
       claude = {
