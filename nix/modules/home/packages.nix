@@ -83,6 +83,7 @@
 
       # Shell
       zsh
+      nushell
       sheldon
       vivid
 
