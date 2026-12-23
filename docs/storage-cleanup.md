@@ -47,7 +47,6 @@ du -xkd1 "$(getconf DARWIN_USER_TEMP_DIR)" 2>/dev/null | sort -rn | head   # mkt
 | --- | --- | --- |
 | Nix 世代と store | `sudo nix-collect-garbage -d` | 下記「Nix」を参照。2026-11-08 に 14.2GiB |
 | pnpm store | `pnpm store prune` | 参照されないパッケージだけ消す。0.9GB（2026-11-10 は 0.27GB で、3.6GB の大半は参照中だった） |
-| bun cache | `bun pm cache rm` | |
 | npm cache | `npm cache clean --force` | 2026-03 に 16GB。bun/pnpm 併用なら再び溜まる |
 | pip cache | `pip cache purge` | uv に一本化済みでほぼ空 |
 | uv cache | `uv cache clean` | **MCP サーバーが動いていると終わらない**。下記「uv」を参照 |

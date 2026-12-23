@@ -93,7 +93,17 @@ in
         path = "clean-storage";
         packages = [ (pkgs.callPackage ../../packages/stale-temp { }) ];
         rewriteCommands = false;
-        transform = { original, ... }: "${original}\n${builtins.readFile ./clean-storage-darwin.md}";
+        # bun のキャッシュは ~/.cache/.bun にあり、同じ本文の「守るもの」と矛盾するので外す。
+        transform =
+          { original, ... }:
+          let
+            bun = "`bun pm cache rm`, ";
+          in
+          assert lib.assertMsg (lib.hasInfix bun original)
+            "agent-skills: 上流の clean-storage の bun の行が変わった。transform を見直す";
+          "${
+            builtins.replaceStrings [ bun ] [ "" ] original
+          }\n${builtins.readFile ./clean-storage-darwin.md}";
       };
     };
 
