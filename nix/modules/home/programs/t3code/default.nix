@@ -85,6 +85,18 @@ let
     };
     worktreeCleanup = null;
 
+    # 上の片付けで消えた worktree は次のメッセージで作り直されるが、戻るのは追跡ファイルだけ。
+    # 全 project の既定で、project ごとの scripts があるとそちらに丸ごと置き換わる。
+    defaultProjectScripts = [
+      {
+        id = "worktree-setup";
+        name = "Install dependencies";
+        command = "${pkgs.writers.writeNu "t3-worktree-setup" (builtins.readFile ./worktree-setup.nu)}";
+        icon = "configure";
+        runOnWorktreeCreate = true;
+      }
+    ];
+
     enableDeviceSupport = true;
     enableAgentDeviceAccess = true;
     cursorKeychainUsageEnabled = true;
