@@ -1,3 +1,11 @@
+## Developer caches
+
+- iOS DeviceSupport: in `~/Library/Developer/Xcode/iOS DeviceSupport`, keep the
+  newest folder for each model `xcrun devicectl list devices` shows and remove
+  the rest.
+- pnpm: in each store directory above, remove every version folder other than
+  the one `pnpm store path` prints. `pnpm store prune` never touches them.
+
 ## App caches
 
 Remove these too. Skip an app's caches while it is running, and never quit it.

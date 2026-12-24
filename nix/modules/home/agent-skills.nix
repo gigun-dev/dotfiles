@@ -94,15 +94,21 @@ in
         packages = [ (pkgs.callPackage ../../packages/stale-temp { }) ];
         rewriteCommands = false;
         # bun のキャッシュは ~/.cache/.bun にあり、同じ本文の「守るもの」と矛盾するので外す。
+        # iOS DeviceSupport は実機デバッグで使う世代まで丸ごと消すので外し、
+        # clean-storage-darwin.md で古い世代だけ消す。
         transform =
           { original, ... }:
           let
-            bun = "`bun pm cache rm`, ";
+            removed = [
+              "`bun pm cache rm`, "
+              "`~/Library/Developer/Xcode/iOS DeviceSupport`, "
+            ];
           in
-          assert lib.assertMsg (lib.hasInfix bun original)
-            "agent-skills: 上流の clean-storage の bun の行が変わった。transform を見直す";
+          assert lib.assertMsg (lib.all (
+            s: lib.hasInfix s original
+          ) removed) "agent-skills: 上流の clean-storage の外す行が変わった。transform を見直す";
           "${
-            builtins.replaceStrings [ bun ] [ "" ] original
+            builtins.replaceStrings removed (map (_: "") removed) original
           }\n${builtins.readFile ./clean-storage-darwin.md}";
       };
     };
