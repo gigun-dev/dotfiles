@@ -115,7 +115,7 @@
       # setup は Apple Silicon 上の FairPlay enrollment を使う。
       (callPackage ../../packages/unfairplay { })
       (callPackage ../../packages/ipatool-security-key { })
-      # 文字起こしの入口。モデルの選択はここだけで持つ。実体の mlx-audio は uv/tools.txt
+      # 文字起こしの入口。モデルの選択はここだけで持つ。
       (callPackage ../../packages/transcribe { })
       # project開発用SOPS暗号文の日常復号。identityはSecure Enclaveに束縛し、
       # 暗号文には別途YubiKey recipientも残す (ADR 0018)。
