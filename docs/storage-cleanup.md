@@ -92,7 +92,7 @@ find ~/ghq -name .build -type d -maxdepth 4 -prune                         # Swi
 - **`mktemp` の作業フォルダ**: `$TMPDIR/tmp.*`。2026-12-23 の記録では `$TMPDIR` が 22.4GB で、うち 15.3GB が 1 つのフォルダだった。エージェントが使用中のことがあるので、手で `rm` せず、`clean-storage` スキルの `stale-temp` で確かめる（スクラッチパッドも同じ）。開いているファイル、プロセスの引数、24 時間以内の更新、同じ期間に動いた他のセッションの記録を見て、どれにも当たらないものだけを候補に出す。`$TMPDIR` のそれ以外（`com.apple.*` など）は対象にしない。
 - **Codex の作業フォルダ**: `~/Documents/Codex`（日ごとのフォルダ）と `~/.codex/worktrees`。中に ghq リポジトリの git worktree を含む。
 - **Pictures**（Lightroom、旧年のライブラリ、スクリーンショット）、**Downloads**。
-- **/Applications**（Adobe、Office、IntelliJ、Android Studio）と **~/.lmstudio**。
+- **/Applications**（Adobe、Office、IntelliJ）と **~/.lmstudio**。
 - **Android AVD**、**iStat Menus の履歴**（SQLite 1 ファイル。自動管理に任せる）。
 
 Codex の作業フォルダは次の順で扱う。
