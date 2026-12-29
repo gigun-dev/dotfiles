@@ -8,6 +8,21 @@
   commaWithDb, # inputs.nix-index-database.packages.${system}.comma-with-db (同上)
   ...
 }:
+let
+  markitdownMcp =
+    let
+      python = pkgs.python3.override {
+        packageOverrides = final: prev: {
+          pdfplumber = prev.pdfplumber.overridePythonAttrs (old: {
+            nativeCheckInputs = builtins.filter (
+              package: (package.pname or "") != "pandas-stubs"
+            ) old.nativeCheckInputs;
+          });
+        };
+      };
+    in
+    pkgs.markitdown-mcp.override { python3Packages = python.pkgs; };
+in
 {
   home.packages =
     with pkgs;
@@ -93,7 +108,7 @@
       # 旧 uv tool から移した Python CLI (nixpkgs にあるものは uv/tools.txt に置かない)。
       yt-dlp
       # Claude Code / Codex の markitdown MCP サーバー。uvx 経由をやめ uv の親プロセスを常駐させない。
-      markitdown-mcp
+      markitdownMcp
       # hf CLI。ライブラリの derivation だが bin/hf は wrap 済みで、home.packages は
       # bin を拾うだけなので依存が profile の Python に漏れない。
       python3Packages.huggingface-hub
