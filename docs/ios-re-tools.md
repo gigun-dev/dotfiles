@@ -25,18 +25,9 @@ ipatool download --app-id <App ID> --platform iphone --output /absolute/path/App
 
 ## UnfairPlay の初回設定と復号
 
-Apple Silicon Mac のネイティブ Mac App Store にサインインし、対応する
-iPhone / iPad アプリをインストールして一度起動する。同一 enrollment の
-インストール済みアプリから初回モデルを作る。
-
-```sh
-sudo "$(command -v unfairplay)" setup --app /Applications/App.app
-unfairplay decrypt --input /absolute/path/App.ipa
-```
-
-モデルは同一 Store enrollment に対応する IPA に使える。対応形式や整合性の検証に
-失敗した場合、CLI の導入成功とは分けて扱う。モデル作成・実アプリの復号は
-dotfiles の build や activation では実行しない。
+モデルの作成、復号、失敗したときの見方、解析結果の置き場所は、`reverse-apple-apps` skill が持つ
+(正本は [claude-code の `skills/reverse-apple-apps`](https://github.com/gigun-dev/claude-code/tree/main/skills/reverse-apple-apps))。
+モデル作成と実アプリの復号は dotfiles の build や activation では実行しない。
 
 Apple Account 認証、enrollment、復号モデル、元 IPA、復号結果はホスト側の非公開状態であり、
 Git や Nix store に入れない。モデルをバックアップする場合は暗号化する。
