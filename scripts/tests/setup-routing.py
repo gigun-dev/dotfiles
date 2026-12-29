@@ -25,6 +25,10 @@ class Routing(unittest.TestCase):
             file.write_text("# fixture\n")
         self.bin = self.base / "bin"
         self.bin.mkdir()
+        self.sh = os.environ.get("TEST_SH", "/bin/sh")
+        self.bash = os.environ.get("TEST_BASH", "/bin/bash")
+        self.hooks = self.repo / "git/hooks"
+        self.install_hooks()
         self.log = self.base / "commands"
         self.env = {"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ.get('TEST_PATH', '/usr/bin:/bin')}", "LOG": str(self.log)}
         self.fake("uname", 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac')
@@ -32,8 +36,25 @@ class Routing(unittest.TestCase):
 
     def fake(self, name, body):
         p = self.bin / name
-        p.write_text("#!" + os.environ.get("TEST_SH", "/bin/sh") + "\n" + body + "\n")
+        p.write_text(f"#!{self.sh}\n{body}\n")
         p.chmod(0o755)
+
+    def install_hooks(self):
+        self.hooks.mkdir(parents=True)
+        for name in ("post-merge", "post-rewrite", "post-checkout", "switch-on-nix-change"):
+            source = ROOT / "git/hooks" / name
+            _, _, body = source.read_text().partition("\n")
+            interpreter = self.sh
+            if name == "switch-on-nix-change":
+                interpreter = self.bash
+                body = body.replace("/etc/NIXOS", str(self.base / "NIXOS"))
+                body = body.replace(
+                    "/bin/sh scripts/check-nix-space.sh",
+                    f"{self.sh} scripts/check-nix-space.sh",
+                )
+            hook = self.hooks / name
+            hook.write_text(f"#!{interpreter}\n{body}")
+            hook.chmod(source.stat().st_mode)
 
     def run_script(self, *args, prefix=False):
         file = self.repo / "bootstrap.sh"
@@ -43,7 +64,7 @@ class Routing(unittest.TestCase):
                             '. "$DOTFILES_DIR/scripts/bootstrap-route.sh"\n' +
                             'dotfiles_bootstrap_route "$@"\n' +
                             'printf "fallback\\n" >> "$LOG"\n')
-        return subprocess.run([os.environ.get("TEST_BASH", "/bin/bash"), str(file), *args], cwd=self.repo, env=self.env, capture_output=True, text=True)
+        return subprocess.run([self.bash, str(file), *args], cwd=self.repo, env=self.env, capture_output=True, text=True)
 
     def commands(self):
         return self.log.read_text() if self.log.exists() else ""
@@ -60,18 +81,19 @@ class Routing(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 self.fake("uname", f'case "$1" in -s) echo Darwin;; -m) echo {arch};; esac')
                 result = subprocess.run(
-                    [os.environ.get("TEST_BASH", "/bin/bash"),
-                     str(ROOT / "git/hooks/switch-on-nix-change"), "post-merge"],
+                    [str(self.hooks / "switch-on-nix-change"), "post-merge"],
                     env=self.env, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.commands(), expected)
 
     def test_pull_and_rebase_only_remind_on_nix_changes(self):
         def git(*args, cwd=self.repo):
-            return subprocess.run(
+            result = subprocess.run(
                 ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", *args],
-                cwd=cwd, env=self.env, capture_output=True, text=True, check=True,
-            ).stderr
+                cwd=cwd, env=self.env, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stderr
 
         upstream = self.base / "upstream"
         upstream.mkdir()
@@ -86,25 +108,21 @@ class Routing(unittest.TestCase):
         git("init", "-q", "-b", "main")
         git("remote", "add", "origin", str(upstream))
         git("pull", "-q", "origin", "main")
-        hooks = self.repo / "git/hooks"
-        hooks.mkdir(parents=True)
-        for hook in ("post-merge", "post-rewrite", "post-checkout", "switch-on-nix-change"):
-            shutil.copy2(ROOT / "git/hooks" / hook, hooks / hook)
         git("config", "core.hooksPath", "git/hooks")
         guard = self.repo / "scripts/check-nix-space.sh"
         guard.write_text('echo check >> "$LOG"\nexit 0\n')
 
         commit(upstream, "flake.lock", "fast-forward")
         notice = git("pull", "--ff-only", "origin", "main")
-        self.assertIn("post-merge:", notice)
-        self.assertEqual(notice.count("nix run .#switch"), 1)
+        self.assertIn("post-merge:", notice, notice)
+        self.assertEqual(notice.count("nix run .#switch"), 1, notice)
         commit(upstream, "README", "docs")
         self.assertNotIn("nix run", git("pull", "--ff-only", "origin", "main"))
         commit(self.repo, "local", "local")
         commit(upstream, "flake.nix", "rebase")
         notice = git("pull", "--rebase", "origin", "main")
-        self.assertIn("post-rewrite:", notice)
-        self.assertEqual(notice.count("nix run .#switch"), 1)
+        self.assertIn("post-rewrite:", notice, notice)
+        self.assertEqual(notice.count("nix run .#switch"), 1, notice)
         self.assertEqual(self.commands(), "")
 
         git("checkout", "-qb", "topic")
