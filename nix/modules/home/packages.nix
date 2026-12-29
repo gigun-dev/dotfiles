@@ -104,6 +104,8 @@ in
 
       # Dev
       mise
+      go
+      gopls # Claude Code の gopls-lsp plugin が PATH から起動する
       ffmpeg
       # 旧 uv tool から移した Python CLI (nixpkgs にあるものは uv/tools.txt に置かない)。
       yt-dlp
