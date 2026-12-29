@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# post-merge / post-rewrite / post-checkout の共通実体。
-# 手元に入った変更が Nix の構成 (flake.nix / flake.lock / nix/) に触れていたら、
-# その場で `nix run .#switch` して稼働中の構成を checkout に追従させる。
-# 何を止めるか: pull しただけで switch を忘れ、手元の system が「main とも
-# 作業コピーとも違う lock」で動き続けること (docs/adr/0011-*)。
-# 呼び方: git/hooks/<hook> が `exec` で <hook 名> と git の引数を渡す。
-# 抑止: DOTFILES_SKIP_AUTO_SWITCH=1 (呼び出し側がこの後で自分で switch する場合)。
-# =============================================================================
+# pull と rebase は自動処理からも呼ばれるため、認証が必要な switch は案内に留める。
+# ブランチ切替で main に戻った場合は従来どおり適用する。
 set -u
 
 hook=$1
@@ -40,7 +33,7 @@ common_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || exit 0
 # rebase / merge / cherry-pick の途中は 1 commit ずつ再生されるので、最終状態だけ見る
 # (rebase は内部の checkout で post-checkout も呼ぶ。完了時の post-rewrite が拾う)。
 # post-rewrite には掛けない: git 2.55 実測で、完了時の post-rewrite の時点でも
-# rebase-merge/ がまだ残っており、掛けると pull --rebase の switch が全部消える。
+# rebase-merge/ がまだ残っており、掛けると pull --rebase の通知が消える。
 mid_operation() {
 	local entry
 	for entry in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD; do
@@ -74,7 +67,15 @@ case "$hook" in
 esac
 
 # range を解決できない (初回 clone の HEAD@{1} 等) ときは空扱いで何もしない。
-if git diff --name-only "$range" 2>/dev/null | grep -qE '^(flake\.nix|flake\.lock|nix/)'; then
+if git diff --no-renames --name-only "$range" -- flake.nix flake.lock nix/ 2>/dev/null | grep -q .; then
+	if [ "$hook" != post-checkout ]; then
+		echo "$hook: Nix の構成が変わりました。適用するには nix run .#switch を実行してください。" >&2
+		exit 0
+	fi
+	if [ "$(uname -s)" = Darwin ] && ! /bin/sh scripts/check-nix-space.sh; then
+		echo "$hook: 自動適用は保留です。空きを確保後に nix run .#switch で適用できます" >&2
+		exit 0
+	fi
 	echo "$hook: Nix の構成が変わったので nix run .#switch を実行します" >&2
 	exec nix run .#switch
 fi

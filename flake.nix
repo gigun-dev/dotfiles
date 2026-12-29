@@ -349,7 +349,7 @@
 
                 # 更新前に main へ追いつく。古い lock から update すると、mini-vm が merge 済みの
                 # lock と分岐した commit を作ってしまう。この後で自分で switch するので、
-                # pull が起こす post-merge / post-rewrite の switch は止める。
+                # pull が起こす post-merge / post-rewrite の手動適用の案内は省く。
                 with-env { DOTFILES_SKIP_AUTO_SWITCH: "1" } { ^git pull --rebase }
 
                 let log = (mktemp --tmpdir flake-update.XXXXXX)

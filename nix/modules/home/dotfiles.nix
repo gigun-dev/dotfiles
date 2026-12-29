@@ -152,7 +152,7 @@ in
   # uv tool の更新は activation から外し (オフラインで軽く保つ)、maintenance.nix の uv-tool-upgrade が回す。
 
   # dotfiles リポの git hooks を有効化。pre-commit は nix fmt 自動適用 (CI fmt 失敗防止)、
-  # post-merge/post-rewrite/post-checkout は pull した Nix 構成の自動 switch。
+  # post-merge/post-rewrite は変更を通知し、post-checkout は main に戻るときに適用する。
   # core.hooksPath は clone ごとの .git/config にしか入らないので毎 switch で宣言し直す。
   home.activation.installDotfilesHooks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     if [ -d "${dotfilesPath}/.git" ]; then

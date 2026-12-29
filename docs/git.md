@@ -9,7 +9,7 @@ $EDITOR ...
 git add .                    # nix は git index から評価する。switch / build の前に必須
 nix run .#build              # 適用せず確認 (適用するなら nix run .#switch)
 git commit                   # pre-commit が stage 内容を treefmt で整形し、gitleaks で秘密を検査する
-git pull                     # 先に取り込む。nix の変更が入るとフックが switch まで走る
+git pull                     # Nix の変更が入ると手動適用の案内が出る
 git push                     # 待たずに push。検証は push 後の CI
 gh run list -b main -L 3     # CI (CI: Nix check) の結果
 gh run watch                 # 走っている run を待つ
@@ -31,7 +31,8 @@ gh run watch                 # 走っている run を待つ
 | フック | 動作 |
 |--------|------|
 | `pre-commit` | unstaged / untracked を `git stash --keep-index --include-untracked` で退避し、`nix fmt` で整形して元々 stage 済みのパスだけ stage し直し、`nix run .#gitleaks` で staged を検査して、`git stash pop` で戻す。整形か gitleaks が失敗したら commit を止める。整形が staged を書き換えたファイルに unstaged が残っていると pop が衝突するので、そのときは stash を残して失敗終了する (git は stash を消さない。先に `nix fmt` してから stage すれば起きない)。stash は worktree 間で共有されるので、一意の印を付けて退避し、その entry を探して pop する (同時に commit した別 checkout の stash と取り違えない。ryoppippi には無い)。nix が無ければ何もしない。ryoppippi/dotfiles の pre-commit と同じ |
-| `post-merge` / `post-rewrite` / `post-checkout` | `switch-on-nix-change` を呼ぶ。`flake.nix` / `flake.lock` / `nix/` が変わっていたら `nix run .#switch` を実行する |
+| `post-merge` / `post-rewrite` | merge・rebase で `flake.nix` / `flake.lock` / `nix/` が変わったら標準エラー出力に `nix run .#switch` の案内を出す |
+| `post-checkout` | ブランチ切替で main に戻るとき、同じ対象に変更があれば空き容量を確認して自動適用する |
 | pre-push | 無い |
 
 `switch-on-nix-change` の条件:
@@ -39,7 +40,7 @@ gh run watch                 # 走っている run を待つ
 - main の主 checkout だけで動く。linked worktree・feature branch・NixOS (mini-vm) では何もしない。
 - rebase / merge の途中は最終状態だけを見る。
 - `DOTFILES_SKIP_AUTO_SWITCH=1` で抑止できる。
-- 端末の有無は見ない。エージェントや Fork からの pull でも switch し、Touch ID の確認が出る。認証できなくても pull は成功のまま残る。
+- pull・rebase 後の適用は手動。Mac ではブランチ切替時の自動適用に限り、空きが 16 GiB 未満なら見送る。
 
 ## 2. 困ったとき
 
@@ -54,7 +55,7 @@ gh run watch                 # 走っている run を待つ
 
 - `rerere` が直し方を記録する。`--abort` してやり直したときなど、同じ conflict は次から自動で直され、`autoupdate` で add まで済む。commit はされないので、`git diff --cached` で確かめてから `--continue` する。記録の確認・破棄は `git rerere status` / `diff` / `forget <path>`。
 - `rebase.autoStash` により、dirty でも pull は止まらない。rebase 後に stash が戻り、そこで conflict したら通常の conflict として解く。
-- rebase の途中は switch フックが動かない。`--continue` で完了したときに final 状態で判定される。
+- rebase の途中は通知しない。`--continue` で完了したときに final 状態で判定される。
 
 ### ahead / behind に分岐した
 

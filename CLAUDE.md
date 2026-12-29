@@ -14,7 +14,7 @@ nix run .#update-ai-tools      # 同上。AI ツールの input だけ
 
 **重要**: Git flake は未追跡の新規ファイルを含めないため、`nix run .#switch` の前に必要な新規ファイルだけ `git add <path>` すること。switch 用に stage したものが commit に混ざらないよう、エージェントは commit 前に `git diff --cached --stat` で確認する。
 
-**`flake.lock` は main から pull で受け取る**: lock の更新は GitHub Actions（`.github/workflows/flake-lock-proposal.yaml`、ubuntu-latest）が GitHub App 名義の PR で提案し、mini-vm 構成のビルドと required CI を通して自動 merge する。AI ツール（llm-agents・claude-code-overlay・cclens）は毎日最新へまとめて 1 PR、それ以外の root input は毎日 input ごとに 1 PR で、3 日以上前の commit に固定する。main が進むと残りの bot PR は main から作り直される。mini-vm の旧 timer（`dotfiles-lock-propose@fast` / `@slow`）は撤去済み。手元は `git pull` するだけでよく、`git/hooks` の post-merge / post-rewrite / post-checkout が flake.nix・flake.lock・nix/ の変化を見て `nix run .#switch` まで走らせる（main の主 checkout でのみ。linked worktree・feature branch・NixOS では何もしない）。手元で lock を更新するときは `nix run .#update` / `update-ai-tools` を使う。pull → update → switch の後に lock をその場で commit するので dirty な lock は残らない。push は手で行う。mini-vm の `dotfiles-autoswitch` は main の HEAD の CI が green のときだけ適用する（red / 未完了は見送って通知）。設計は `docs/adr/0011-push-without-a-local-gate-and-apply-only-green-commits.md`、現在の運用は `docs/mini-vm.md`、残課題は `todo.txt` を参照。
+**`flake.lock` は main から pull で受け取る**: lock の更新は GitHub Actions（`.github/workflows/flake-lock-proposal.yaml`、ubuntu-latest）が GitHub App 名義の PR で提案し、mini-vm 構成のビルドと required CI を通して自動 merge する。AI ツール（llm-agents・claude-code-overlay・cclens）は毎日最新へまとめて 1 PR、それ以外の root input は毎日 input ごとに 1 PR で、3 日以上前の commit に固定する。main が進むと残りの bot PR は main から作り直される。mini-vm の旧 timer（`dotfiles-lock-propose@fast` / `@slow`）は撤去済み。主 checkout の main で pull・rebase 後に Nix 構成が変わったら、Git フックが `nix run .#switch` の手動実行を案内する。main へブランチを切り替えた場合は空き容量を確認して自動適用する。手元で lock を更新するときは `nix run .#update` / `update-ai-tools` を使う。pull → update → switch の後に lock をその場で commit するので dirty な lock は残らない。push は手で行う。mini-vm の `dotfiles-autoswitch` は main の HEAD の CI が green のときだけ適用する（red / 未完了は見送って通知）。設計は `docs/adr/0011-push-without-a-local-gate-and-apply-only-green-commits.md`、現在の運用は `docs/mini-vm.md`、残課題は `todo.txt` を参照。
 
 **iTerm2 初回 bootstrap 順序**: `LoadPrefsFromCustomFolder` / `PrefsCustomFolder` は nix 側 (`system.defaults.CustomUserPreferences."com.googlecode.iterm2"`) で system plist に宣言する設計のため、**iTerm2 を起動する前に最初の `nix run .#switch` を完了させる**こと。先に iTerm2 を立ち上げると bootstrap meta key が無く、repo 内 plist が source of truth として読まれない（system plist に書かれた古い設定が継続使用される）。
 
@@ -164,8 +164,8 @@ Mac Mini (Intel) のエージェント基盤は macOS 上の Lima ゲスト (Nix
 ## Git ワークフロー
 
 - メインブランチ: `main`
-- 作業完了時は検証済みの変更を意味のある単位でコミットし、`git status` で残る差分を確認する。未コミットのまま完了扱いにしない。保留を指示された変更は除き、コミットしたら同じ作業の中で `git pull --rebase` してから push する。push 前の手元検証フックは無く、検証は push 後の CI が行う（壊れた main は mini-vm には適用されないが、CI が red になったら直すまでが作業）。mini-vm が flake.lock の PR を origin/main へ自動 merge し続けるため、手元に溜めると ahead/behind に分岐する。pull が nix の変更を取り込むと hook が `nix run .#switch`（sudo）を走らせるので、その pull は長くなる。
-  nix の変更は commit 前に `nix run .#build` で通ることを確かめる。pull の前に `git fetch` して `git diff --name-only HEAD...origin/main` で `flake.nix` / `flake.lock` / `nix/` が入るかを見て、入るなら Touch ID が出ると先に伝える（pull 自体は避けない）。
+- 作業完了時は検証済みの変更を意味のある単位でコミットし、`git status` で残る差分を確認する。未コミットのまま完了扱いにしない。保留を指示された変更は除き、コミットしたら同じ作業の中で `git pull --rebase` してから push する。push 前の手元検証フックは無く、検証は push 後の CI が行う（壊れた main は mini-vm には適用されないが、CI が red になったら直すまでが作業）。mini-vm が flake.lock の PR を origin/main へ自動 merge し続けるため、手元に溜めると ahead/behind に分岐する。
+  nix の変更は commit 前に `nix run .#build` で通ることを確かめる。pull の前に `git fetch` して `git diff --name-only HEAD...origin/main` で Nix 構成の変更を確認する。
 
 - git 設定・フック・ignore の全体像とエージェント向け規則は `docs/git.md`
 

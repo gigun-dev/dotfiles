@@ -18,7 +18,7 @@ cleanup は `uninstall`（宣言外のアプリをアンインストールし、
 Cachix のキャッシュ取得設定は維持し、通常 switch/update の自動送信は行わない。
 明示送信の対象・公開範囲は別判断で、全 store 送信を別コマンドへ移設していない。
 通常適用は Guard だけを反映する操作ではない。
-main 上の Git hooks による自動 switch と既存の Git 運用も維持する。
+主 checkout の main で pull・rebase により Nix 構成が変わると、Git フックが手動適用を案内する。origin/main の先読みビルドは行わない。
 
 検査の Python は `-I -S -B` で起動し `.pth` 等を読まない。
 必要なら `CHECK_PYTHON=/absolute/path/to/python3 bash scripts/check.sh` で既存の実体を指定する。

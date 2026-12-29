@@ -4,16 +4,11 @@
 
 ## sudo要求の現在地
 
-Proの主checkout・mainで `git pull --rebase`、merge、rebase、branch checkoutにより `flake.nix`、`flake.lock`、`nix/` が変わると、git hookは端末や操作者を判定せず `nix run .#switch` を起動する。したがって、現在は人が直接打ったcommand以外からTouch ID / Apple Watchの要求が出る。linked worktree、feature branch、Intel mini、NixOSではこのhookはswitchしない。mini-vmの自動適用は別のCI gateを使う。
+Pro の主 checkout の main で pull・merge・rebase により `flake.nix`、`flake.lock`、`nix/` が変わると、Git フックは手動適用の案内を表示する。この操作でフックが sudo を呼ぶことはない。ブランチ切替で main に戻るときは、同じ対象が変わり空き容量が十分なら `nix run .#switch` が走る。linked worktree、feature branch、Intel mini、NixOS は対象外。mini-vm の自動適用は別の CI gate を使う。
 
 認証要求が予期した操作と対応しないときは承認しない。要求を閉じ、直前のgit操作、branch、checkout種別、Nix変更の有無を確認する。失敗してもgit操作自体は成功したままになり得るため、`git status` と現在generationを別々に確認する。
 
-| 方針 | 利点 | 残る問題 | 状態 |
-|---|---|---|---|
-| 現行: 操作者を問わず自動switch | mainと稼働構成のずれを減らす | 非対話processでも突然認証を要求し、要求元を判断しにくい | 適用中 |
-| 提案: 非対話ではswitchせず、必要commandを表示 | sudo要求を人の明示操作へ寄せられる | switch忘れを検知・通知する別経路が必要 | 未決定 |
-
-この選択はgit hookの運用規則を変えるため、合意前に実装しない。どちらを選んでも、sudoはTouch IDを維持し、挿しっぱなしのhardware keyをsudo認証へ使わない。
+sudo は Touch ID を維持し、挿しっぱなしの hardware key を sudo 認証へ使わない。
 
 ## 事前に揃えるもの
 

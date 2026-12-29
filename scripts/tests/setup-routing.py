@@ -66,6 +66,52 @@ class Routing(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.commands(), expected)
 
+    def test_pull_and_rebase_only_remind_on_nix_changes(self):
+        def git(*args, cwd=self.repo):
+            return subprocess.run(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", *args],
+                cwd=cwd, env=self.env, capture_output=True, text=True, check=True,
+            ).stderr
+
+        upstream = self.base / "upstream"
+        upstream.mkdir()
+        git("init", "-q", "-b", "main", cwd=upstream)
+
+        def commit(repo, path, value):
+            (repo / path).write_text(value)
+            git("add", path, cwd=repo)
+            git("commit", "-qm", value, cwd=repo)
+
+        commit(upstream, "flake.lock", "initial")
+        git("init", "-q", "-b", "main")
+        git("remote", "add", "origin", str(upstream))
+        git("pull", "-q", "origin", "main")
+        hooks = self.repo / "git/hooks"
+        hooks.mkdir(parents=True)
+        for hook in ("post-merge", "post-rewrite", "post-checkout", "switch-on-nix-change"):
+            shutil.copy2(ROOT / "git/hooks" / hook, hooks / hook)
+        git("config", "core.hooksPath", "git/hooks")
+        guard = self.repo / "scripts/check-nix-space.sh"
+        guard.write_text('echo check >> "$LOG"\nexit 0\n')
+
+        commit(upstream, "flake.lock", "fast-forward")
+        notice = git("pull", "--ff-only", "origin", "main")
+        self.assertIn("post-merge:", notice)
+        self.assertEqual(notice.count("nix run .#switch"), 1)
+        commit(upstream, "README", "docs")
+        self.assertNotIn("nix run", git("pull", "--ff-only", "origin", "main"))
+        commit(self.repo, "local", "local")
+        commit(upstream, "flake.nix", "rebase")
+        notice = git("pull", "--rebase", "origin", "main")
+        self.assertIn("post-rewrite:", notice)
+        self.assertEqual(notice.count("nix run .#switch"), 1)
+        self.assertEqual(self.commands(), "")
+
+        git("checkout", "-qb", "topic")
+        commit(self.repo, "flake.lock", "topic")
+        git("checkout", "-q", "main")
+        self.assertEqual(self.commands(), "check\nnix:run .#switch\n")
+
     def test_switch_failure_never_falls_back(self):
         self.fake("nix", "exit 42")
         self.assertEqual(self.run_script().returncode, 42)
