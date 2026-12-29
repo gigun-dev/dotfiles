@@ -9,10 +9,10 @@
 |---|---|---|
 | 限定検査 | `bash scripts/check.sh` | Guard の正本・配置・環境上書きを読む。activation なし |
 | Guard 宣言評価 | `bash scripts/check.sh --declarations` | 同じ検査と6件の HM enable/hash。offline・lock書換なし・IFD禁止 |
-| 全体ビルド | `nix run .#build` | 必要な取得・ビルド。設定は適用しない |
-| 通常適用 | `nix run .#switch` | system/HM世代切替、Homebrew/uv等の既存 activation、cleanup（Cachix自動送信なし） |
-| 依存更新 | `nix run .#update` | pull/rebase、全input更新、適用、lockのローカルcommit。pushなし |
-| AI依存更新 | `nix run .#update-ai-tools` | 指定AI input更新、以降は既存updateと同じ |
+| 全体ビルド | `gh-nix nix run .#build` | 必要な取得・ビルド。設定は適用しない |
+| 通常適用 | `gh-nix nix run .#switch` | system/HM世代切替、Homebrew/uv等の既存 activation、cleanup（Cachix自動送信なし） |
+| 依存更新 | `gh-nix nix run .#update` | pull/rebase、全input更新、適用、lockのローカルcommit。pushなし |
+| AI依存更新 | `gh-nix nix run .#update-ai-tools` | 指定AI input更新、以降は既存updateと同じ |
 
 cleanup は `uninstall`（宣言外のアプリをアンインストールし、zap stanza の追加削除はしない）。
 Cachix のキャッシュ取得設定は維持し、通常 switch/update の自動送信は行わない。

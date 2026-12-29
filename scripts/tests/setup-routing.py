@@ -39,6 +39,9 @@ class Routing(unittest.TestCase):
         p.write_text(f"#!{self.sh}\n{body}\n")
         p.chmod(0o755)
 
+    def fake_gh_nix(self):
+        self.fake("gh-nix", 'printf "gh-nix " >> "$LOG"; exec "$@"')
+
     def install_hooks(self):
         self.hooks.mkdir(parents=True)
         for name in ("post-merge", "post-rewrite", "post-checkout", "switch-on-nix-change"):
@@ -73,6 +76,11 @@ class Routing(unittest.TestCase):
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.commands(), "nix:run .#switch\n")
         self.assertEqual(Path(str(self.log) + ".cwd").read_text().strip(), str(self.repo))
+
+    def test_delegates_through_gh_nix_when_installed(self):
+        self.fake_gh_nix()
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.commands(), "gh-nix nix:run .#switch\n")
 
     def test_git_auto_switch_skips_frozen_intel_only(self):
         self.fake("git", 'echo git-invoked >> "$LOG"; exit 42')
@@ -125,10 +133,11 @@ class Routing(unittest.TestCase):
         self.assertEqual(notice.count("nix run .#switch"), 1, notice)
         self.assertEqual(self.commands(), "")
 
+        self.fake_gh_nix()
         git("checkout", "-qb", "topic")
         commit(self.repo, "flake.lock", "topic")
         git("checkout", "-q", "main")
-        self.assertEqual(self.commands(), "check\nnix:run .#switch\n")
+        self.assertEqual(self.commands(), "check\ngh-nix nix:run .#switch\n")
 
     def test_switch_failure_never_falls_back(self):
         self.fake("nix", "exit 42")

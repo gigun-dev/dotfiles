@@ -47,7 +47,8 @@ class Switch(unittest.TestCase):
                     for command in ('darwin-rebuild', 'nixos-rebuild', 'home-manager', 'cachix', 'curl', 'nix'):
                         checks = ''
                         if command == 'darwin-rebuild':
-                            checks = '''[ "${GIT_SSH_COMMAND-}" = "$EXPECTED_TRANSPORT" ] || exit 91
+                            checks = '''[ "${NIX_CONFIG-}" = "$EXPECTED_NIX_CONFIG" ] || exit 96
+[ "${GIT_SSH_COMMAND-}" = "$EXPECTED_TRANSPORT" ] || exit 91
 [ "${SSH_AUTH_SOCK-}" = "$EXPECTED_SOCKET" ] || exit 92
 [ "$HOME" = "$FAKE_ROOT_HOME" ] || exit 93
 [ -z "${UNRELATED_SECRET-}" ] || exit 94
@@ -61,15 +62,17 @@ printf '%s\\n' "brew-bundle:$*" >> "$CALL_LOG"
 ''')
                     self.executable(bin / 'sudo', '''printf '%s\\n' "$@" >> "$SUDO_LOG"
 preserve_socket=0
+preserve_nix_config=0
 transport=
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --preserve-env=SSH_AUTH_SOCK) preserve_socket=1; shift ;;
+    --preserve-env=SSH_AUTH_SOCK,NIX_CONFIG) preserve_socket=1; preserve_nix_config=1; shift ;;
     GIT_SSH_COMMAND=*) transport=${1#*=}; shift ;;
     *) break ;;
   esac
 done
 [ "$preserve_socket" = 1 ] || unset SSH_AUTH_SOCK
+[ "$preserve_nix_config" = 1 ] || unset NIX_CONFIG
 unset GIT_SSH_COMMAND UNRELATED_SECRET
 if [ -n "$transport" ]; then export GIT_SSH_COMMAND="$transport"; fi
 HOME=$FAKE_ROOT_HOME
@@ -82,6 +85,7 @@ exec "$@"
                         'SUDO_LOG': str(sudo_log), 'STATUS': str(status),
                         'SSH_AUTH_SOCK': socket, 'EXPECTED_SOCKET': socket,
                         'EXPECTED_TRANSPORT': str(transport), 'FAKE_ROOT_HOME': str(base / 'root-home'),
+                        'NIX_CONFIG': 'synthetic-nix-config', 'EXPECTED_NIX_CONFIG': 'synthetic-nix-config',
                         'UNRELATED_SECRET': 'synthetic-do-not-preserve',
                         'GIT_SSH_COMMAND': 'synthetic-untrusted-inherited-command',
                     }
@@ -97,7 +101,7 @@ exec "$@"
                         if status == 0:
                             expected.append('brew-bundle:')
                         self.assertEqual(sudo_log.read_text().splitlines(), [
-                            '--preserve-env=SSH_AUTH_SOCK', f'GIT_SSH_COMMAND={transport}',
+                            '--preserve-env=SSH_AUTH_SOCK,NIX_CONFIG', f'GIT_SSH_COMMAND={transport}',
                             str(bin / 'darwin-rebuild'), 'switch', '--flake', f'.#gigun-{self.system}',
                             '--option', 'accept-flake-config', 'true', '--option', 'fixture value',
                         ])

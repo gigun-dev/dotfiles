@@ -30,6 +30,10 @@ dotfiles_bootstrap_route() {
       exit 1
     fi
     cd "$DOTFILES_DIR"
+    # gh-nix は初回の switch で入る。
+    if command -v gh-nix >/dev/null 2>&1; then
+      exec gh-nix nix run .#switch
+    fi
     exec nix run .#switch
   fi
 

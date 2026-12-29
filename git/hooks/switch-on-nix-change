@@ -69,13 +69,13 @@ esac
 # range を解決できない (初回 clone の HEAD@{1} 等) ときは空扱いで何もしない。
 if git diff --no-renames --name-only "$range" -- flake.nix flake.lock nix/ 2>/dev/null | grep -q .; then
 	if [ "$hook" != post-checkout ]; then
-		echo "$hook: Nix の構成が変わりました。適用するには nix run .#switch を実行してください。" >&2
+		echo "$hook: Nix の構成が変わりました。適用するには gh-nix nix run .#switch を実行してください。" >&2
 		exit 0
 	fi
 	if [ "$(uname -s)" = Darwin ] && ! /bin/sh scripts/check-nix-space.sh; then
-		echo "$hook: 自動適用は保留です。空きを確保後に nix run .#switch で適用できます" >&2
+		echo "$hook: 自動適用は保留です。空きを確保後に gh-nix nix run .#switch で適用できます" >&2
 		exit 0
 	fi
-	echo "$hook: Nix の構成が変わったので nix run .#switch を実行します" >&2
-	exec nix run .#switch
+	echo "$hook: Nix の構成が変わったので gh-nix nix run .#switch を実行します" >&2
+	exec gh-nix nix run .#switch
 fi

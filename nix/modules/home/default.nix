@@ -20,6 +20,7 @@
     ./programs/t3code
     ./programs/codex
     ./programs/device-mcp.nix
+    ./programs/gh-nix.nix
     ./programs/agy
   ];
 

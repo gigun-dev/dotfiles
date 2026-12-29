@@ -265,7 +265,7 @@
             if pkgs.stdenv.hostPlatform.isDarwin then
               ''
                 def apply-system [args: list<string>] {
-                  (^/usr/bin/sudo --preserve-env=SSH_AUTH_SOCK
+                  (^/usr/bin/sudo --preserve-env=SSH_AUTH_SOCK,NIX_CONFIG
                     "GIT_SSH_COMMAND=${darwinGitSSH}"
                     ${inputs.nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild
                     switch --flake ".#${username}-${system}" ${darwinBuildFlags} ...$args)

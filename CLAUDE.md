@@ -6,11 +6,13 @@ nix-darwin + home-manager を基盤とし、nix なしでも最低限動作す�
 ## コマンド
 
 ```bash
-nix run .#switch              # 変更を適用（新規ファイルは個別に stage）
-nix run .#build                # ビルドのみ（適用しない）
-nix run .#update               # pull --rebase + flake update + switch + lock を commit (push はしない)
-nix run .#update-ai-tools      # 同上。AI ツールの input だけ
+gh-nix nix run .#switch       # 変更を適用（新規ファイルは個別に stage）
+gh-nix nix run .#build         # ビルドのみ（適用しない）
+gh-nix nix run .#update        # pull --rebase + flake update + switch + lock を commit (push はしない)
+gh-nix nix run .#update-ai-tools # 同上。AI ツールの input だけ
 ```
+
+`gh-nix` は `gh` のトークンを Nix に渡す。非公開の `gigun-dev/claude-code` を取得するのに要る。まだ入っていない環境では、`NIX_CONFIG` の `access-tokens` に実行時に `$(gh auth token)` を渡す。
 
 **重要**: Git flake は未追跡の新規ファイルを含めないため、`nix run .#switch` の前に必要な新規ファイルだけ `git add <path>` すること。switch 用に stage したものが commit に混ざらないよう、エージェントは commit 前に `git diff --cached --stat` で確認する。
 
