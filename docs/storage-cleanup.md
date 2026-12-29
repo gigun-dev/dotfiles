@@ -123,6 +123,10 @@ dirty な worktree は、変更が main に入っているかを調べてから�
 
 ### Nix
 
+Pro では空きが 4 GiB を下回ると Nix daemon が 8 GiB を目標に GC を始める。これは緊急時の回収で、ブランチ切替時の自動ビルドに必要な 16 GiB の事前チェックとは別に動く。pull・rebase 後は通知だけで、先読みはしない。
+
+大きな再取得が続くときは、GC を繰り返す前に `nix build --dry-run --no-link .#darwinConfigurations.gigun-aarch64-darwin.system` で取得量とローカルビルド対象を確認する。署名ツールで Swift 一式が必要になったら専用キャッシュと入力の固定先を、MarkItDown で GDAL が必要になったら `pdfplumber` のテスト依存を確認する。
+
 定期 GC は `nix/modules/darwin/nh-clean.nix` の daemon（`nh clean all --keep-since 7d --keep 3 --optimise`、AC 電源時に 1 日 1 回、ログは `/var/log/nh-clean.log`）。
 2026-11-21 までは `nix.gc`（`nix-collect-garbage --delete-older-than 7d`）だったが、これは GC root を外さない。エージェントが worktree ごとに `nix run .#build` すると、各 worktree の `result` が当時のシステム closure を固定する。`.wt/` の 9 個と本体の `result` が 10 世代・約 10GB を残し、手動 GC でも 1GB しか減らなかった。`nh clean` は 7 日より古い `result` や direnv の root も外す。
 
