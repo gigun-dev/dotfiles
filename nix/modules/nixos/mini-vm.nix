@@ -322,6 +322,13 @@ let
       *) exit 1 ;;
     esac
   '';
+  # sudo は引き継いだ環境変数の値を journal に書くので、token は sudo の先で作る。
+  autoswitchHomeSwitch = pkgs.writeShellScript "dotfiles-autoswitch-home" ''
+    set -eu
+    NIX_CONFIG="access-tokens = github.com=$(${claudeCodeReaderToken})"
+    export NIX_CONFIG
+    exec ${homeManager}/bin/home-manager switch --flake "${dotfilesSource}#${username}-mini-vm"
+  '';
   autoswitchPostApply = pkgs.writeShellScript "dotfiles-autoswitch-post-apply" ''
     set -eu
     export PATH=${autoswitchPath}
@@ -340,8 +347,7 @@ let
       }
     }
     require_selected_system
-    ${pkgs.sudo}/bin/sudo -u ${username} --preserve-env=NIX_CONFIG ${homeManager}/bin/home-manager \
-      switch --flake "${dotfilesSource}#${username}-mini-vm"
+    ${pkgs.sudo}/bin/sudo -u ${username} ${autoswitchHomeSwitch}
     require_selected_system
 
     # 「switch は成功したが使えない」を検出する。DB を移行する image の対が

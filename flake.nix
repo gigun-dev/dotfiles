@@ -288,7 +288,9 @@
 
                 def apply-system [args: list<string>] {
                   if ("/etc/NIXOS" | path exists) {
-                    ^sudo --preserve-env=NIX_CONFIG nixos-rebuild switch --flake ".#mini-vm" ...$args
+                    # sudo は引き継いだ環境変数の値を journal に書く。gh の token を渡さないよう、
+                    # 評価は利用者で行い、適用だけ昇格する。
+                    ^nixos-rebuild switch --elevate sudo --flake ".#mini-vm" ...$args
                   }
                   ^${homeManager} switch --flake $".#(home-target)" ...$args
                 }

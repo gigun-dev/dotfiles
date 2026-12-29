@@ -85,7 +85,8 @@ else cat "$FIXTURE/check-runs.json"; fi
 ''')
         self.command("systemctl", 'echo "systemctl $*" >> "$FIXTURE/calls"\n')
         self.command("sudo", '''shift 2
-if [ "$1" = --preserve-env=NIX_CONFIG ]; then shift; else unset NIX_CONFIG; fi
+unset NIX_CONFIG
+echo "$*" >> "$FIXTURE/sudo-calls"
 exec "$@"
 ''')
         self.command("reader-token", 'exit_status=${READER_STATUS:-0}; [ "$exit_status" = 0 ] || exit "$exit_status"; echo synthetic-reader\n')
@@ -145,6 +146,9 @@ exit "$GATE_STATUS"
             "/run/current-system": str(self.current),
             "/nix/var/nix/profiles/system": str(self.base / "profile"),
         }
+        home_switch = self.bin / "home-switch"
+        self.write_exec(home_switch, self.render(body("dotfiles-autoswitch-home")))
+        self.replacements["${autoswitchHomeSwitch}"] = shlex.quote(str(home_switch))
         self.coordinator = self.base / "coordinator"
         self.coordinator.write_text(self.render(body("dotfiles-autoswitch")))
         for generation in [self.previous, self.selected]:
@@ -256,6 +260,10 @@ esac
         self.run_update()
         for step in ("nix", "home"):
             self.assertIn(f"{step} config=access-tokens = github.com=synthetic-reader\n", self.calls())
+        sudo_calls = (self.base / "sudo-calls").read_text()
+        self.assertIn("home-switch", sudo_calls)
+        self.assertNotIn("NIX_CONFIG", sudo_calls)
+        self.assertNotIn("synthetic-reader", sudo_calls)
 
     def test_missing_reader_token_never_switches(self):
         self.env["READER_STATUS"] = "22"

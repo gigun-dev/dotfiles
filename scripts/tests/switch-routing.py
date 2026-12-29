@@ -68,7 +68,6 @@ transport=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --preserve-env=SSH_AUTH_SOCK,NIX_CONFIG) preserve_socket=1; preserve_nix_config=1; shift ;;
-    --preserve-env=NIX_CONFIG) preserve_nix_config=1; shift ;;
     GIT_SSH_COMMAND=*) transport=${1#*=}; shift ;;
     *) break ;;
   esac
@@ -109,7 +108,7 @@ exec "$@"
                         ])
                     else:
                         if nixos:
-                            expected.append('nixos-rebuild:switch --flake .#mini-vm --option fixture value')
+                            expected.append('nixos-rebuild:switch --elevate sudo --flake .#mini-vm --option fixture value')
                         if not nixos or status == 0:
                             target = 'mini-vm' if nixos else self.system
                             expected.append(f'home-manager:switch --flake .#gigun-{target} --option fixture value')
