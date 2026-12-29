@@ -52,6 +52,10 @@ in
     backup
   ];
   "job-heartbeat-autoswitch.age".publicKeys = all;
+  # 非公開の gigun-dev/claude-code を読むだけの GitHub App の秘密鍵。CI は同じ鍵を
+  # Actions の secret (CLAUDE_CODE_READER_APP_PRIVATE_KEY) で持つので、替えるときは両方替える。
+  "claude-code-reader-key.age".publicKeys = all;
+
   # Cloudflare トンネルの認証情報。cloudflared が credentialsFile として読む。
   "cloudflared-cloudflare-os.json.age".publicKeys = all;
 

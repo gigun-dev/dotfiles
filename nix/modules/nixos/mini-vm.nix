@@ -300,6 +300,28 @@ let
     export PATH=${autoswitchPath}
     exec ${healthGate}
   '';
+  # 非公開の gigun-dev/claude-code を読むだけの短命 token を標準出力へ出す。host の gh は
+  # 権限が広く、ログイン切れで自動更新が止まるので使わない。
+  claudeCodeReaderToken = pkgs.writeShellScript "claude-code-reader-token" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.jq
+        pkgs.openssl
+      ]
+    }
+    export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+    exec bash ${../../../scripts/claude-code-reader-token.sh} 6456310 ${config.age.secrets.claude-code-reader-key.path}
+  '';
+  claudeCodeAskpass = pkgs.writeShellScript "claude-code-askpass" ''
+    case "$1" in
+      *Username*) echo x-access-token ;;
+      *Password*) printf '%s\n' "$CLAUDE_CODE_READER_TOKEN" ;;
+      *) exit 1 ;;
+    esac
+  '';
   autoswitchPostApply = pkgs.writeShellScript "dotfiles-autoswitch-post-apply" ''
     set -eu
     export PATH=${autoswitchPath}
@@ -318,7 +340,7 @@ let
       }
     }
     require_selected_system
-    ${pkgs.sudo}/bin/sudo -u ${username} ${homeManager}/bin/home-manager \
+    ${pkgs.sudo}/bin/sudo -u ${username} --preserve-env=NIX_CONFIG ${homeManager}/bin/home-manager \
       switch --flake "${dotfilesSource}#${username}-mini-vm"
     require_selected_system
 
@@ -1319,6 +1341,14 @@ in
       mode = "0400";
     };
 
+    # 自動更新 (root) と marketplace の更新 (username) の両方が読む。
+    claude-code-reader-key = {
+      file = ../../../secrets/claude-code-reader-key.age;
+      owner = username;
+      group = "users";
+      mode = "0400";
+    };
+
     # ブリッジは既定で ~/.config/openai-api-server-via-codex/config.toml を読むが、
     # home 配下へ agenix で配ると activation の順序と所有権が絡んで面倒なので、
     # /var/lib 配下に置いて ExecStart で --config を明示する形にした。
@@ -1744,8 +1774,13 @@ in
     };
 
     # dotfiles-autoswitch と同じく、作業コピーが汚れていたら踏み潰さずに止めて通知する。
-    # 取得は public repo への HTTPS に固定し、host の対話 credential に依存させない。
+    # 取得は HTTPS と読み取り専用 App の token に固定し、host の対話 credential に依存させない。
+    # credential.helper を空にするのは、Codex が呼ぶ git にも gh の helper を使わせないため。
     script = ''
+      CLAUDE_CODE_READER_TOKEN=$(${claudeCodeReaderToken})
+      export CLAUDE_CODE_READER_TOKEN
+      export GIT_ASKPASS=${claudeCodeAskpass}
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
       dir=/home/${username}/ghq/github.com/gigun-dev/claude-code
       if [ -d "$dir/.git" ]; then
         if [ -n "$(git -C "$dir" status --porcelain)" ]; then
@@ -1758,7 +1793,7 @@ in
           echo "claude-code の作業コピーが main ではない ($branch)。更新を中止する" >&2
           exit 1
         fi
-        git -C "$dir" -c credential.helper= fetch --quiet --no-tags \
+        git -C "$dir" fetch --quiet --no-tags \
           https://github.com/gigun-dev/claude-code.git main
         git -C "$dir" merge --ff-only --quiet FETCH_HEAD
         echo "claude-code: $(git -C "$dir" rev-parse --short HEAD)"
@@ -2049,6 +2084,8 @@ in
         # ff 後の commit を固定し、system と helper が別のツリーを読まないようにする。
         revision=$(as_user ${pkgs.git}/bin/git rev-parse HEAD)
         fixed_flake="git+file://${dotfilesDir}?rev=$revision"
+        NIX_CONFIG="access-tokens = github.com=$(${claudeCodeReaderToken})"
+        export NIX_CONFIG
         selected_system=$(nix build --no-link --print-out-paths \
           "$fixed_flake#nixosConfigurations.mini-vm.config.system.build.toplevel")
         if [ ! -x "$selected_system/etc/dotfiles-autoswitch/post-apply" ] \

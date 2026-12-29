@@ -288,7 +288,7 @@
 
                 def apply-system [args: list<string>] {
                   if ("/etc/NIXOS" | path exists) {
-                    ^sudo nixos-rebuild switch --flake ".#mini-vm" ...$args
+                    ^sudo --preserve-env=NIX_CONFIG nixos-rebuild switch --flake ".#mini-vm" ...$args
                   }
                   ^${homeManager} switch --flake $".#(home-target)" ...$args
                 }

@@ -247,6 +247,7 @@ in
         "sops-env-function"
         "agent-instructions"
         "claude-user-settings"
+        "claude-code-reader-token"
         "codex-bridge-refresh"
         "bark-key-cutover"
         "bark-routing"

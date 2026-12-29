@@ -46,9 +46,10 @@ class Switch(unittest.TestCase):
                         body = body.replace(self.transport[1], str(transport))
                     for command in ('darwin-rebuild', 'nixos-rebuild', 'home-manager', 'cachix', 'curl', 'nix'):
                         checks = ''
+                        if command in ('darwin-rebuild', 'nixos-rebuild'):
+                            checks = '[ "${NIX_CONFIG-}" = "$EXPECTED_NIX_CONFIG" ] || exit 96\n'
                         if command == 'darwin-rebuild':
-                            checks = '''[ "${NIX_CONFIG-}" = "$EXPECTED_NIX_CONFIG" ] || exit 96
-[ "${GIT_SSH_COMMAND-}" = "$EXPECTED_TRANSPORT" ] || exit 91
+                            checks += '''[ "${GIT_SSH_COMMAND-}" = "$EXPECTED_TRANSPORT" ] || exit 91
 [ "${SSH_AUTH_SOCK-}" = "$EXPECTED_SOCKET" ] || exit 92
 [ "$HOME" = "$FAKE_ROOT_HOME" ] || exit 93
 [ -z "${UNRELATED_SECRET-}" ] || exit 94
@@ -67,6 +68,7 @@ transport=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --preserve-env=SSH_AUTH_SOCK,NIX_CONFIG) preserve_socket=1; preserve_nix_config=1; shift ;;
+    --preserve-env=NIX_CONFIG) preserve_nix_config=1; shift ;;
     GIT_SSH_COMMAND=*) transport=${1#*=}; shift ;;
     *) break ;;
   esac

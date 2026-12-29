@@ -84,9 +84,14 @@ if [ -f "$FIXTURE/check-runs.$n.json" ]; then cat "$FIXTURE/check-runs.$n.json"
 else cat "$FIXTURE/check-runs.json"; fi
 ''')
         self.command("systemctl", 'echo "systemctl $*" >> "$FIXTURE/calls"\n')
-        self.command("sudo", 'shift 2; exec "$@"\n')
+        self.command("sudo", '''shift 2
+if [ "$1" = --preserve-env=NIX_CONFIG ]; then shift; else unset NIX_CONFIG; fi
+exec "$@"
+''')
+        self.command("reader-token", 'exit_status=${READER_STATUS:-0}; [ "$exit_status" = 0 ] || exit "$exit_status"; echo synthetic-reader\n')
         self.command("nix", '''
 echo "nix $*" >> "$FIXTURE/calls"
+echo "nix config=${NIX_CONFIG:-}" >> "$FIXTURE/calls"
 printf '%s/selected\\n' "$FIXTURE"
 ''')
         self.command("nixos-rebuild", '''
@@ -99,6 +104,7 @@ echo checkout-mutated > "$FIXTURE/repo/checkout"
         self.command("home-manager", '''
 echo "home $*" >> "$FIXTURE/calls"
 echo "home PATH=$PATH" >> "$FIXTURE/calls"
+echo "home config=${NIX_CONFIG:-}" >> "$FIXTURE/calls"
 if [ "${CHANGE_DURING_HOME:-no}" = yes ]; then
   rm "$FIXTURE/current"; ln -s "$FIXTURE/previous" "$FIXTURE/current"
 fi
@@ -115,6 +121,7 @@ exit "$GATE_STATUS"
         self.replacements = {
             "${jobHeartbeatSnapshot}": "export DOTFILES_JOB_HEARTBEAT_ENABLED=0 DOTFILES_JOB_HEARTBEAT_ENDPOINT= DOTFILES_JOB_HEARTBEAT_TOKEN_FILE=",
             "${jobHeartbeat}": shlex.quote(str(self.bin / "heartbeat")),
+            "${claudeCodeReaderToken}": shlex.quote(str(self.bin / "reader-token")),
             "${autoswitchPath}": shlex.quote(self.env["PATH"]),
             "${pkgs.cacert}": "/new-generation-ca",
             "${pkgs.sudo}/bin/sudo": shlex.quote(str(self.bin / "sudo")),
@@ -244,6 +251,16 @@ esac
         self.assertEqual(calls.count("new-gate"), 1)
         self.assertNotIn("restored-gate", calls)
         self.assertEqual((self.repo / "checkout").read_text().strip(), "checkout-mutated")
+
+    def test_private_input_token_reaches_system_and_home(self):
+        self.run_update()
+        for step in ("nix", "home"):
+            self.assertIn(f"{step} config=access-tokens = github.com=synthetic-reader\n", self.calls())
+
+    def test_missing_reader_token_never_switches(self):
+        self.env["READER_STATUS"] = "22"
+        self.run_update(22)
+        self.assertNotIn("switch switch", self.calls())
 
     def test_dirty_checkout_never_pulls_or_switches(self):
         self.env["DIRTY"] = " M user-file"
