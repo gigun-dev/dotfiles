@@ -49,8 +49,6 @@ jobs:
         if: ${{ runner.environment == 'self-hosted' }}
       - uses: ./.github/actions/setup-nix
         if: ${{ runner.environment != 'self-hosted' }}
-        with:
-          store-cache: 'false'
       - name: Verify Ansible (portable)
         run: nix shell --inputs-from . nixpkgs#uv -c sh ansible/mini-macos/verify.sh portable
 
@@ -63,7 +61,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix
-        with:
-          store-cache: 'false'
       - name: Verify Ansible (native, needs plutil)
         run: nix shell --inputs-from . nixpkgs#uv -c sh ansible/mini-macos/verify.sh native

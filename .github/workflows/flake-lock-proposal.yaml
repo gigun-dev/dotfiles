@@ -105,7 +105,8 @@ jobs:
       - uses: ./.github/actions/setup-nix
         if: ${{ runner.environment != 'self-hosted' }}
         with:
-          store-cache: 'false'
+          reader-app-id: ${{ vars.CLAUDE_CODE_READER_APP_ID }}
+          reader-private-key: ${{ secrets.CLAUDE_CODE_READER_APP_PRIVATE_KEY }}
 
       - name: Prepare and build candidate
         id: candidate

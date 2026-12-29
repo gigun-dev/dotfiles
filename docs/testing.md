@@ -2,7 +2,7 @@
 
 手元と Linux CI の共通入口は `sh scripts/verify.sh`。個別 Python を直接重複実行せず、`nix flake check` が pin された依存を持つ checks を実行し、続けて `nix fmt -- --ci .` を実行する。ESP devShell の既存 IFD があるため全体 check に `--no-build` を付けない。
 
-`.github/actions/setup-nix/action.yaml` が installer と GitHub Actions store cache の共通設定。cache は OS/arch/job/lock/config で分離し、PR は復元のみ、main の成功時だけ保存する。Cachix への送信や認証資格は追加しない。
+`.github/actions/setup-nix/action.yaml` が installer の共通設定。非公開の `gigun-dev/claude-code` は、それだけを読める GitHub App の短命 token で取得する(App ID は変数 `CLAUDE_CODE_READER_APP_ID`、鍵は secret `CLAUDE_CODE_READER_APP_PRIVATE_KEY`)。fork の PR には鍵が渡らないので check と build は失敗する。Nix store は Actions cache に保存しない。fork の PR から復元でき、非公開の中身が読めるため。
 
 | check | 対象・境界 |
 |---|---|

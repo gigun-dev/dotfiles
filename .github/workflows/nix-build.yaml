@@ -16,8 +16,7 @@ name: 'CI: Nix check'
 # main への push は autoswitch が見る HEAD の check run になる。
 #
 # **外部 action は commit SHA で固定する**。タグは書き換えられるので、上流が乗っ取られると
-# 任意のコードが CI で走る。いまこの workflow は secrets を 1 つも使わず token も read-only
-# なので実害は小さいが、盗るものが無いことに依存した安全は脆い。
+# 任意のコードが CI で走る。この workflow の secret は claude-code を読むだけの App の鍵。
 # 版を上げるときは `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` で SHA を引き直すこと。
 
 on:
@@ -27,7 +26,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# repository は read-only。成功した main の Nix store だけ Actions cache に保存する。
+# repository は read-only。
 # lock 更新の PR は flake-lock-proposal.yaml が出す。
 permissions:
   contents: read
@@ -102,8 +101,6 @@ jobs:
         if: ${{ runner.environment == 'self-hosted' }}
       - uses: ./.github/actions/setup-nix
         if: ${{ runner.environment != 'self-hosted' }}
-        with:
-          store-cache: 'false'
       - name: Scan current tree for secrets
         run: nix run .#gitleaks -- dir . --redact=100 --no-banner
       - name: Lint Actions definitions
@@ -137,6 +134,9 @@ jobs:
         if: ${{ runner.environment == 'self-hosted' }}
       - uses: ./.github/actions/setup-nix
         if: ${{ runner.environment != 'self-hosted' }}
+        with:
+          reader-app-id: ${{ vars.CLAUDE_CODE_READER_APP_ID }}
+          reader-private-key: ${{ secrets.CLAUDE_CODE_READER_APP_PRIVATE_KEY }}
 
       # `--no-build` を付けないこと。ESP-IDF の devShell は
       # `builtins.readFile "${src}/tools/tools.json"` でソースを読む (IFD) ため、
@@ -184,10 +184,9 @@ jobs:
         if: ${{ runner.environment == 'self-hosted' }}
       - uses: ./.github/actions/setup-nix
         if: ${{ runner.environment != 'self-hosted' }}
-        # The build cache can take longer to restore than a build using substituters.
-        # Keep check's cache; evaluate the build duration again after this change.
         with:
-          store-cache: 'false'
+          reader-app-id: ${{ vars.CLAUDE_CODE_READER_APP_ID }}
+          reader-private-key: ${{ secrets.CLAUDE_CODE_READER_APP_PRIVATE_KEY }}
 
       - name: Build mini-vm (NixOS)
         run: nix build --no-link --print-out-paths '.#nixosConfigurations.mini-vm.config.system.build.toplevel'

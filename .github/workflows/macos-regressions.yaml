@@ -28,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-nix
+        with:
+          reader-app-id: ${{ vars.CLAUDE_CODE_READER_APP_ID }}
+          reader-private-key: ${{ secrets.CLAUDE_CODE_READER_APP_PRIVATE_KEY }}
       - name: Build isolated Darwin regression checks
         run: >-
           nix build --no-link --print-build-logs
