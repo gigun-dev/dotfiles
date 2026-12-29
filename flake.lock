@@ -218,24 +218,6 @@
     },
     "flake-parts_3": {
       "inputs": {
-        "nixpkgs-lib": "nixpkgs-lib_2"
-      },
-      "locked": {
-        "lastModified": 1793576659,
-        "narHash": "sha256-V1h85lUaJBQoHFrB2vpXZOE0Ju1MYSnIpsehoVZYlDo=",
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "type": "github"
-      }
-    },
-    "flake-parts_4": {
-      "inputs": {
         "nixpkgs-lib": [
           "t3-limits",
           "nixpkgs"
@@ -464,22 +446,22 @@
     },
     "nix-secure-enclave-key": {
       "inputs": {
-        "flake-parts": "flake-parts_3",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": "nixpkgs_4"
       },
       "locked": {
         "lastModified": 1796475797,
         "narHash": "sha256-aZFs4r8ngxMBvZZ3vyG6C3n3IT3/cTXcAdUpd8JMAMc=",
-        "owner": "ryoppippi",
-        "repo": "nix-secure-enclave-key",
+        "owner": "x-ryoppippi",
+        "repo": "secure-enclave-key",
         "rev": "701063564a877c0874251b45f6c3ad25264beeaa",
         "type": "github"
       },
       "original": {
-        "owner": "ryoppippi",
-        "repo": "nix-secure-enclave-key",
+        "owner": "x-ryoppippi",
+        "repo": "secure-enclave-key",
         "type": "github"
       }
     },
@@ -573,21 +555,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-lib_2": {
-      "locked": {
-        "lastModified": 1793504054,
-        "narHash": "sha256-ThkfL3D/FhCiZFc9+3BtxwuMmpuK+/bGtXCSo1+yVew=",
-        "owner": "nix-community",
-        "repo": "nixpkgs.lib",
-        "rev": "7851ba61fd862b277cb6a9cef37394bc18bb94e4",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixpkgs.lib",
-        "type": "github"
-      }
-    },
     "nixpkgs-unstable": {
       "locked": {
         "lastModified": 1797024251,
@@ -638,6 +605,22 @@
     },
     "nixpkgs_4": {
       "locked": {
+        "lastModified": 1793977579,
+        "narHash": "sha256-WrSODdZFVIs/Hh2NzC0bY+ROByi0bATg8WfePX8dPj8=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "4fe25e12eb9f4c744966dd3de5a05246cf098601",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_5": {
+      "locked": {
         "lastModified": 1798058335,
         "narHash": "sha256-yRosiRFgnYp9haUQ63QK63r1FcSnG5Z2crPfDrosDgY=",
         "owner": "nixos",
@@ -672,7 +655,7 @@
         "nix-index-database": "nix-index-database",
         "nix-secure-enclave-key": "nix-secure-enclave-key",
         "nixos-lima": "nixos-lima",
-        "nixpkgs": "nixpkgs_4",
+        "nixpkgs": "nixpkgs_5",
         "ryoppippi-dotfiles": "ryoppippi-dotfiles",
         "sops-nix": "sops-nix",
         "swift-concurrency-skill": "swift-concurrency-skill",
@@ -836,7 +819,7 @@
     },
     "t3-limits": {
       "inputs": {
-        "flake-parts": "flake-parts_4",
+        "flake-parts": "flake-parts_3",
         "nixpkgs": [
           "nixpkgs"
         ],

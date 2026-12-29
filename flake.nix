@@ -6,6 +6,7 @@
       "https://cache.numtide.com"
       "https://gigun.cachix.org"
       "https://cclens.cachix.org"
+      "https://ryoppippi.cachix.org"
     ];
     # numtide は署名鍵を 2 本使う。旧 cache.numtide.com-1 だけでは、現在 narinfo に付く
     # niks3.numtide.com-1 の署名が `not signed by any of the keys` で弾かれ、全部ローカルビルドになる。
@@ -15,6 +16,7 @@
       "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
       "gigun.cachix.org-1:jP3ksvzV3coFUQORcYZOR3repURIK+eYtpMiIMaN788="
       "cclens.cachix.org-1:0QUNU6PuVyf+yXOvg3n1rd3FksBoB3s3/Jty50iKRNQ="
+      "ryoppippi.cachix.org-1:b2LbtWNvJeL/qb1B6TYOMK+apaCps4SCbzlPRfSQIms="
     ];
   };
 
@@ -66,12 +68,11 @@
     # Secure Enclave 内)。upstream の `systems` が aarch64-darwin のみなので
     # darwin 構成 (mkDarwinSystem) だけが homeManagerModules を足し、Linux
     # (mini-vm, WSL) の homeConfigurations には足さない。
-    # follows を付けてよい理由: llm-agents / cclens と違いこちらは中身が Nushell
-    # スクリプト (package.nix 参照) でビルドが軽く、専用キャッシュに当たるかを
-    # 気にする必要が無い。follows してもソースビルドのコストが無視できる。
+    # nixpkgs を follows すると ryoppippi.cachix.org のビルドと異なり、
+    # 署名ツールのローカルビルドに Swift 一式が必要になる。
     nix-secure-enclave-key = {
-      url = "github:ryoppippi/nix-secure-enclave-key";
-      inputs.nixpkgs.follows = "nixpkgs";
+      url = "github:x-ryoppippi/secure-enclave-key";
+      inputs.flake-parts.follows = "flake-parts";
     };
 
     llm-agents.url = "github:numtide/llm-agents.nix";
@@ -242,6 +243,9 @@
             }
           '';
 
+          # sudo の先ではユーザーが承認済みの flake キャッシュ設定が引き継がれない。
+          darwinBuildFlags = "--option accept-flake-config true";
+
           # switch と update 系が共有する適用本体。
           # 外部コマンドが失敗すると Nushell はそこでエラーを投げるので、system の失敗後に
           # home へ進むことは無い (bash 版は各行の `|| return` で止めていた)。update 系は
@@ -257,7 +261,7 @@
                   (^/usr/bin/sudo --preserve-env=SSH_AUTH_SOCK
                     "GIT_SSH_COMMAND=${darwinGitSSH}"
                     ${inputs.nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild
-                    switch --flake ".#${username}-${system}" ...$args)
+                    switch --flake ".#${username}-${system}" ${darwinBuildFlags} ...$args)
                 }
 
                 # --rollback / --switch-generation で brew-bundle を持たない前の世代へ戻ったときは
@@ -545,7 +549,7 @@
                   def --wrapped main [...args: string] {
                     ^${
                       inputs.nix-darwin.packages.${system}.darwin-rebuild
-                    }/bin/darwin-rebuild build --flake ".#${username}-${system}" ...$args
+                    }/bin/darwin-rebuild build --flake ".#${username}-${system}" ${darwinBuildFlags} ...$args
                   }
                 ''
               else

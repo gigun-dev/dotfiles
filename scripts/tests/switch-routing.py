@@ -93,13 +93,13 @@ exec "$@"
                     self.assertEqual(result.returncode, status, result.stderr)
                     expected = []
                     if self.darwin:
-                        expected = [f'darwin-rebuild:switch --flake .#gigun-{self.system} --option fixture value']
+                        expected = [f'darwin-rebuild:switch --flake .#gigun-{self.system} --option accept-flake-config true --option fixture value']
                         if status == 0:
                             expected.append('brew-bundle:')
                         self.assertEqual(sudo_log.read_text().splitlines(), [
                             '--preserve-env=SSH_AUTH_SOCK', f'GIT_SSH_COMMAND={transport}',
                             str(bin / 'darwin-rebuild'), 'switch', '--flake', f'.#gigun-{self.system}',
-                            '--option', 'fixture value',
+                            '--option', 'accept-flake-config', 'true', '--option', 'fixture value',
                         ])
                     else:
                         if nixos:
