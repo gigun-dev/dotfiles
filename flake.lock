@@ -900,11 +900,11 @@
     "unslop": {
       "flake": false,
       "locked": {
-        "lastModified": 1797606060,
-        "narHash": "sha256-onlF8w/G19yL3MmaMkrnzWuy9pwCxE+ydWaqx/1LbyE=",
+        "lastModified": 1798304976,
+        "narHash": "sha256-QXzzfgelQU/rDVDEPJfwhVTEQwwLCs/Bdc04Tjfe3Sk=",
         "owner": "heydamir",
         "repo": "unslop",
-        "rev": "7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd",
+        "rev": "86c7e48a902b3ebab404a79489efdf16ae068773",
         "type": "github"
       },
       "original": {
