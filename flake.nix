@@ -175,6 +175,13 @@
       flake = false;
     };
 
+    # UnfairPlay の上流 main。リリースより先に入る機能も使うので tag は追わない。
+    # nix/packages/unfairplay がビルドし、checks.unfairplay が lock 更新 PR の CI で確かめる。
+    unfairplay = {
+      url = "github:DrWhax/unfairplay";
+      flake = false;
+    };
+
     # ESP-IDF と OS 別の公式 toolchain を hash 固定する上流実装。
     # nixpkgs は follows しない: 上流の native tools の基盤と
     # Intel Mac 対応を保つ。dotfiles の基盤パッケージへ overlay は適用しない。
@@ -419,6 +426,9 @@
 
           # Keep false-success and credential-leak regressions in the CI gate (scripts/verify.sh).
           checks = {
+            # unfairplay を入れるのは Pro だけで、必須 CI は Mac の構成をビルドしない。
+            # ここで Linux 版をビルドしないと、壊れた lock 更新が自動 merge される。
+            unfairplay = pkgs.callPackage ./nix/packages/unfairplay { src = inputs.unfairplay; };
             t3-connect-mcp = pkgs.runCommand "t3-connect-mcp-tests" { } ''
               ${pkgs.python3}/bin/python3 ${./scripts/tests/t3-connect-mcp.py} \
                 ${pkgs.python3}/bin/python3 ${./nix/modules/home/programs/t3code/connect-mcp.py} \
@@ -739,6 +749,7 @@
                       commaWithDb = commaWithDbFor system;
                       inherit skillSources;
                       inherit gigunPlugins;
+                      unfairplaySrc = inputs.unfairplay;
                     };
                     users.${username} = {
                       # nix-secure-enclave-key の upstream `systems` は aarch64-darwin
@@ -856,6 +867,7 @@
                 commaWithDb = commaWithDbFor "x86_64-linux";
                 inherit skillSources;
                 inherit gigunPlugins;
+                unfairplaySrc = inputs.unfairplay;
               };
               modules = [
                 ./nix/modules/home

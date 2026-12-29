@@ -6,6 +6,7 @@
   cclens, # inputs.cclens.packages.${system}.default (同上)
   t3Limits, # inputs.t3-limits.packages.${system}.default (同上)
   commaWithDb, # inputs.nix-index-database.packages.${system}.comma-with-db (同上)
+  unfairplaySrc, # inputs.unfairplay (同上)
   ...
 }:
 let
@@ -130,7 +131,7 @@ in
     ]
     ++ lib.optionals (pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64) [
       # setup は Apple Silicon 上の FairPlay enrollment を使う。
-      (callPackage ../../packages/unfairplay { })
+      (callPackage ../../packages/unfairplay { src = unfairplaySrc; })
       (callPackage ../../packages/ipatool-security-key { })
       # 文字起こしの入口。モデルの選択はここだけで持つ。
       (callPackage ../../packages/transcribe { })

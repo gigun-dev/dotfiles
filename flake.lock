@@ -663,6 +663,7 @@
         "swiftui-skill": "swiftui-skill",
         "t3-limits": "t3-limits",
         "treefmt-nix": "treefmt-nix_2",
+        "unfairplay": "unfairplay",
         "unslop": "unslop",
         "yomiyasu": "yomiyasu"
       }
@@ -877,6 +878,22 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "unfairplay": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795450215,
+        "narHash": "sha256-6p2h/zJDlieUEGMP3QgJF5UGLz6dh2I5ijOq1XiNDsI=",
+        "owner": "DrWhax",
+        "repo": "unfairplay",
+        "rev": "ff1743a2983a81f4b4f6dcd0742786b92f4bc524",
+        "type": "github"
+      },
+      "original": {
+        "owner": "DrWhax",
+        "repo": "unfairplay",
         "type": "github"
       }
     },

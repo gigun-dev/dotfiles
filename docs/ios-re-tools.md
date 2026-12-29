@@ -1,8 +1,13 @@
 # iPhone / iPad アプリの解析準備
 
 Pro の Home Manager が `ipatool` と `unfairplay` を配置する。ipatool は
-flake.lock の nixpkgs、UnfairPlay は `nix/packages/unfairplay` の公式リリースと
-依存ハッシュで固定する。適用はリポジトリの `nix run .#switch` を使う。
+flake.lock の nixpkgs、UnfairPlay は上流 main を指す flake input `unfairplay` で固定する。
+適用はリポジトリの `nix run .#switch` を使う。
+
+UnfairPlay の更新は他の input と同じく、lock 更新 PR が毎日、3 日以上前の commit へ進める。
+PR の必須 CI が `checks.unfairplay` で Linux 版をビルドし、通れば自動で merge する。
+上流の Go 依存が変わった PR は CI が落ちるので、`nix/packages/unfairplay` の `vendorHash` を
+エラーの `got:` の値に直す。すぐ上げたいときは `nix flake update unfairplay` を実行する。
 
 ## IPA の取得
 
@@ -35,7 +40,7 @@ dotfiles の build や activation では実行しない。
 
 Apple Account 認証、enrollment、復号モデル、元 IPA、復号結果はホスト側の非公開状態であり、
 Git や Nix store に入れない。モデルをバックアップする場合は暗号化する。
-上流の仕様は [UnfairPlay README](https://github.com/DrWhax/unfairplay/tree/v0.4.0) を参照。
+上流の仕様は [UnfairPlay README](https://github.com/DrWhax/unfairplay) を参照。
 
 ## セキュリティキー付き Apple Account
 

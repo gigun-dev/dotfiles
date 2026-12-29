@@ -1,27 +1,26 @@
 {
   lib,
   buildGoModule,
-  fetchFromGitHub,
+  src, # inputs.unfairplay (flake = false)
 }:
 
+let
+  date = builtins.match "(.{4})(.{2})(.{2}).*" src.lastModifiedDate;
+in
 buildGoModule (finalAttrs: {
   pname = "unfairplay";
-  version = "0.4.0";
+  version = "0-unstable-${lib.concatStringsSep "-" date}";
 
-  src = fetchFromGitHub {
-    owner = "DrWhax";
-    repo = "unfairplay";
-    rev = "d7503082a59e3dcfdd3ea7a70434dcecaaaf07df";
-    hash = "sha256-nG9rtR20ydy8ugcPkVakziikxbmivXN+AMTwLYqY1Sk=";
-  };
+  inherit src;
 
+  # 上流の Go 依存が変わると CI がハッシュ不一致で落ちる。そのときは出力の got: に差し替える。
   vendorHash = "sha256-c7oQre88gWs8QEZllyoWtxVZH3jGS8Tb1XV4Pm9Co+Y=";
   subPackages = [ "cmd/unfairplay" ];
   env.CGO_ENABLED = "0";
   ldflags = [
     "-s"
     "-w"
-    "-X main.version=v${finalAttrs.version}"
+    "-X main.version=${finalAttrs.version}+${src.shortRev}"
   ];
 
   postInstall = ''
