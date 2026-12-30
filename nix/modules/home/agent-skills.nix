@@ -9,7 +9,7 @@
 #   gemini → ~/.gemini/skills   (agy CLI はここだけ読む)
 #
 # Why not symlink-tree (既定): rsync --delete で配り先を丸ごと持つので、既に手で置いた
-# skill (~/.claude/skills/synced、~/.gemini/skills の cloudflare 群) を消す。link は
+# skill (~/.claude/skills/synced など) を消す。link は
 # home-manager が skill ごとに link するので (static な dest が要る)、既存のものと並べて段階的に移せる。
 {
   config,
@@ -22,6 +22,19 @@ let
   home = config.home.homeDirectory;
 
   source = path: subdir: { inherit path subdir; };
+
+  # Claude と Codex は公式 plugin (cloudflare@cloudflare) で同じ skill を読むので、agy だけに配る。
+  cloudflareForAgy =
+    lib.mapAttrs
+      (_: _: {
+        from = "cloudflare";
+        agents = [ "gemini" ];
+      })
+      (
+        lib.filterAttrs (_: type: type == "directory") (
+          builtins.readDir "${skillSources.cloudflare-skills}/skills"
+        )
+      );
 in
 {
   programs.agent-skills = {
@@ -38,6 +51,7 @@ in
       langfuse = source skillSources.langfuse-skills "skills";
       modern-web-guidance = source skillSources.modern-web-guidance "skills";
       yomiyasu = source skillSources.yomiyasu "skills";
+      cloudflare = source skillSources.cloudflare-skills "skills";
       # twostraws の Swift skill は repo 直下の <name>/SKILL.md が本体。<name>/skills/ の下にも
       # 同じ SKILL.md の複製があるので、直下の子だけを探す。
       swift-concurrency = source skillSources.swift-concurrency-skill "." // {
@@ -87,31 +101,33 @@ in
     # Linux は上の enable のまま。explicit で手を加えた skill はフォルダへの symlink 1 本では
     # なく実フォルダで置かれ、既存の symlink があると home-manager の link が失敗する
     # (2026-12-23 に Pro で発生。古い symlink を消して通した)。
-    skills.explicit = lib.optionalAttrs pkgs.stdenv.isDarwin {
-      clean-storage = {
-        from = "ryoppippi";
-        path = "clean-storage";
-        packages = [ (pkgs.callPackage ../../packages/stale-temp { }) ];
-        rewriteCommands = false;
-        # bun のキャッシュは ~/.cache/.bun にあり、同じ本文の「守るもの」と矛盾するので外す。
-        # iOS DeviceSupport は実機デバッグで使う世代まで丸ごと消すので外し、
-        # clean-storage-darwin.md で古い世代だけ消す。
-        transform =
-          { original, ... }:
-          let
-            removed = [
-              "`bun pm cache rm`, "
-              "`~/Library/Developer/Xcode/iOS DeviceSupport`, "
-            ];
-          in
-          assert lib.assertMsg (lib.all (
-            s: lib.hasInfix s original
-          ) removed) "agent-skills: 上流の clean-storage の外す行が変わった。transform を見直す";
-          "${
-            builtins.replaceStrings removed (map (_: "") removed) original
-          }\n${builtins.readFile ./clean-storage-darwin.md}";
+    skills.explicit =
+      cloudflareForAgy
+      // lib.optionalAttrs pkgs.stdenv.isDarwin {
+        clean-storage = {
+          from = "ryoppippi";
+          path = "clean-storage";
+          packages = [ (pkgs.callPackage ../../packages/stale-temp { }) ];
+          rewriteCommands = false;
+          # bun のキャッシュは ~/.cache/.bun にあり、同じ本文の「守るもの」と矛盾するので外す。
+          # iOS DeviceSupport は実機デバッグで使う世代まで丸ごと消すので外し、
+          # clean-storage-darwin.md で古い世代だけ消す。
+          transform =
+            { original, ... }:
+            let
+              removed = [
+                "`bun pm cache rm`, "
+                "`~/Library/Developer/Xcode/iOS DeviceSupport`, "
+              ];
+            in
+            assert lib.assertMsg (lib.all (
+              s: lib.hasInfix s original
+            ) removed) "agent-skills: 上流の clean-storage の外す行が変わった。transform を見直す";
+            "${
+              builtins.replaceStrings removed (map (_: "") removed) original
+            }\n${builtins.readFile ./clean-storage-darwin.md}";
+        };
       };
-    };
 
     targets = {
       claude = {

@@ -127,6 +127,22 @@
         "type": "github"
       }
     },
+    "cloudflare-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797532497,
+        "narHash": "sha256-++FkCxzb9u3upAcR3PGt2Ial12xvjAn5JQ7yDwUA7ho=",
+        "owner": "cloudflare",
+        "repo": "skills",
+        "rev": "632f781b4a1f889050af7dbf70e83375135ba1ad",
+        "type": "github"
+      },
+      "original": {
+        "owner": "cloudflare",
+        "repo": "skills",
+        "type": "github"
+      }
+    },
     "crane": {
       "locked": {
         "lastModified": 1797626930,
@@ -642,6 +658,7 @@
         "cclens": "cclens",
         "claude-code-overlay": "claude-code-overlay",
         "cloudflare-os": "cloudflare-os",
+        "cloudflare-skills": "cloudflare-skills",
         "emil-skills": "emil-skills",
         "esp-dev": "esp-dev",
         "flake-parts": "flake-parts",

@@ -149,6 +149,10 @@
       url = "github:twostraws/SwiftUI-Agent-Skill";
       flake = false;
     };
+    cloudflare-skills = {
+      url = "github:cloudflare/skills";
+      flake = false;
+    };
 
     # gigun-dev/claude-code の flake。marketplace の一覧 (nix/gigun-plugins.nix) と、版を固定して
     # 1 回だけビルドした外部 plugin (overlay の external-plugins。claude-code の ADR 0007) を渡す。
@@ -674,6 +678,7 @@
               swift-concurrency-skill
               swift-testing-skill
               swiftui-skill
+              cloudflare-skills
               ;
           };
 
